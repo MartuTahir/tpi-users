@@ -61,6 +61,7 @@ analysis commands are in [`../COMMANDS.md`](../COMMANDS.md).
 | [`SPEC-roles-to-permissions.md`](SPEC-roles-to-permissions.md) | From roles to permissions |
 | [`P0-permission-catalogue.md`](P0-permission-catalogue.md), [`BASE-PACK-SERVICE-ASSIGNMENTS.md`](BASE-PACK-SERVICE-ASSIGNMENTS.md) | Permission catalogue and the base packs |
 | [`organizations/`](organizations/PLATFORM-API.md) | Organization model: isolation ([`O16-ISOLATION.md`](organizations/O16-ISOLATION.md)), support access ([`SUPPORT.md`](organizations/SUPPORT.md)), live status ([`STATUS.md`](organizations/STATUS.md)) |
+| [`privacy/`](privacy/ARCHITECTURE.md) | Data-subject rights (ARCO): [architecture](privacy/ARCHITECTURE.md), [retention](privacy/RETENTION.md), [data inventory](privacy/DATA-INVENTORY.md), [audit chains](privacy/AUDIT.md) |
 
 ## Something is wrong in production
 

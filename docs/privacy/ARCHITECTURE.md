@@ -1,0 +1,64 @@
+# Data-subject rights (ARCO) in users-service: architecture
+
+tpi-users is the **orchestrator** of the rights of access, rectification, erasure and objection of Law 25.326
+(and restriction). This page describes the code that exists in the repository; the legal reasoning lives in
+tpi-legal. It is not legal advice.
+
+## Package boundaries
+
+`ar.edu.utn.frc.tup.p4.usersservice.privacy` is a top-level package next to `auth`, `users` and `shared`.
+
+| Rule | Enforced by |
+|---|---|
+| `privacy -> users, shared` is allowed | `ArchitectureTest` |
+| `users -> privacy` and `auth -> privacy` are forbidden | `ArchitectureTest` |
+| `privacy -> auth` only through `EphemeralTokenService` and `AuthPersonalDataPort` | `ArchitectureTest` |
+| `privacy` never touches Redis or Kafka directly (events go through the outbox, leases through `shared/locks`) | `ArchitectureTest` |
+| Privacy domain packages never depend on `privacy.controllers` | `ArchitectureTest` |
+
+`PlatformAdminGuard` and `AdministratorGuard` stay what they are: locks for the "last admin" invariant. They
+are **not** access guards and privacy code must not use them as such.
+
+## What is implemented
+
+| Piece | Where |
+|---|---|
+| Hash-chained, append-only records (actions, sensitive reads, per-request timeline) | `V220`, `privacy.audit`; see [AUDIT.md](AUDIT.md) |
+| Encrypted justifications, data catalog, objectable functions, expected services | `V221` |
+| Privacy profiles, platform floors, versioned retention templates, business calendar | `V222`; see [RETENTION.md](RETENTION.md) |
+| Data requests, items, contacts, admin tasks, retired legajos, `users.anonymized_at` | `V223` |
+| Personal-data inventory and its coverage test | `privacy.inventory`; see [DATA-INVENTORY.md](DATA-INVENTORY.md) |
+| Deadline calculation and the request state machine | `privacy.calendar`, `privacy.requests` |
+| Term validation against floors | `privacy.retention.RetentionFloorPolicy` |
+| Door into the ephemeral auth stores | `auth.store.AuthPersonalDataPort` |
+| Generic job lease | `shared.locks.JobLease` |
+| Wire contract library | `privacy-starter/`, vendored in `.mvn/tpi-libs/` |
+
+## Rule 6 of `AGENTS.md`
+
+Marking a row with `deleted_at` is **not** erasing it. A logical delete is only an intermediate step with a
+purge date; data with no reason to be kept (category A) is deleted physically at once; data that must be kept
+(category C) is sealed and still ends. Erasure runs only through `privacy/` and is driven by the inventory.
+
+## Request lifecycle
+
+`RECEIVED -> IDENTITY_VERIFIED -> IN_REVIEW -> APPROVED -> IN_EXECUTION -> CONFIRMED_BY_ALL -> INFORMED`, with
+`REJECTED`, `FAILED` and `CANCELLED` as exits. `DataRequestStateMachine` is the only place that knows the
+transitions.
+
+- `overdue` is a **flag**, not a state: an expired deadline never closes a request and never changes who
+  resolves it (art. 14.2 and 16.3: expiry does not extinguish the duty to answer).
+- Only the person desists. An admin rejects; nobody acts on their own request.
+- Deadlines: `ACCESS` 10 calendar days (warning day 7); every other type 5 business days of the organization
+  calendar (warning business day 3). The clock starts at the declared reception.
+
+## Multi-organization
+
+Every privacy row carries a `scope_key`: the organization id, or `PLATFORM` for platform accounts. Chains,
+templates, calendar and profiles are per scope.
+
+## Not implemented yet
+
+The orchestrator over `privacy.events`, sealing, local erasure, holds, access export, rectification, AI consent,
+sweeps and batches belong to later PRs. The request API, guards and notifications are the next PR (see
+`HIERARCHY.md` and `NOTIFICATIONS.md` once they land).

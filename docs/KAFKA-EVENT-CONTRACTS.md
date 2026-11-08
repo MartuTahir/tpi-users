@@ -1164,6 +1164,14 @@ transit, so the dispatched outbox rows and the notifications retry/DLT topics
 must be purged on a bounded schedule (contract rule 5). Usuarios never logs the
 link, the token or the e-mail.
 
+## Domain: Privacy (`privacy.events`, planned)
+
+Topic `privacy.events` (and `privacy.events.DLT`) carries the data-subject-rights events. It is **not compacted** and is still pending approval of the Social and Notifications team that governs the broker. Until it is approved and `users.privacy.events.publish-enabled=true`, openings stay `PENDING_PUBLICATION` in the outbox and nothing is lost.
+
+- Envelope: `event_id`, `event_type`, `event_version` (1), `timestamp`, `producer`, `payload`, `organization_id` (also a header; null for platform accounts).
+- Key: `user_id`; `institution_id` for audit and templates; `service` for jobs. Events never carry name, e-mail or student number.
+- Wire classes and fixtures: `privacy-starter` 0.1.0 (`WireContractTest` pins `fixtures/*.json`). In this release only the request notices and the admin tasks exist (`DATA_RIGHTS_REQUEST_*`, `PRIVACY_TASK_*`); the orchestration flows (erasure, access, rectification, holds) land with the orchestrator.
+
 ## Transactional Outbox
 
 

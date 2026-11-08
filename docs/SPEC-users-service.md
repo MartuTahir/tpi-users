@@ -76,7 +76,7 @@
 - ❌ No persiste `VALIDADO_PADRON` / `VALIDADO_EXCEPCION` (**DEC-09**, §13.4).
 - ❌ No conoce el padrón, ni la matrícula, ni el `CursoCohorte`. Todo eso es de Cursos (Tema 02).
 - ❌ No valida el código de invitación contra Cursos por su cuenta: eso es un chequeo sincrónico que hace el **frontend** contra un endpoint público de Cursos, antes del alta (§13.5).
-- ❌ No implementa retención/anonimización de PII (`RF-NFR-10`) — fuera de alcance (**DEC-11**, §18 / INC-23).
+- ~~No implementa retención/anonimización de PII (`RF-NFR-10`)~~ — **reemplazado** por la decisión de privacidad (DEC-PRIV-1, ver abajo, §18 / INC-23 cerrado): users es el orquestador de los derechos ARCO y de la retención. Detalle en `docs/privacy/`.
 - ❌ No usa `spring-boot-starter-oauth2-authorization-server`.
 
 ---
@@ -2544,3 +2544,10 @@ Antes de integrar, verificar en este orden — **el orden importa**:
 2. `users-service` emite `aud` + `scope` en tokens de servicio (`DEC-04`) → recién después el Gateway activa `ServiceAudienceFilter`.
 3. Ambos lados usan el mismo puerto en `jwk-set-uri`: **8082** (`DEC-28`).
 4. El formato de headers de `DEC-05` matchea en los dos lados.
+
+## DEC-PRIV-1 · Retención y derechos ARCO viven en users (reemplaza DEC-11 / INC-23 en retención)
+
+- **Decisión:** users-service es el dueño de la retención de datos personales y el orquestador de los derechos de acceso, rectificación, supresión y oposición (Ley 25.326). Las plantillas de plazos por institución, los pisos de plataforma y el calendario hábil viven acá.
+- **Por qué:** la baja lógica (`deleted_at`) no es suprimir (art. 4 inc. 7 y art. 16); los T&C prometen plazos y baja efectiva.
+- **Alcance de esta etapa:** esquema y cadenas de auditoría inmutables (V220-V223), inventario de datos personales con test de cobertura, máquina de estados y plazos; el resto sigue en PRs posteriores.
+- **Detalle técnico:** `docs/privacy/ARCHITECTURE.md`, `RETENTION.md`, `DATA-INVENTORY.md`, `AUDIT.md`. La regla 6 de `AGENTS.md` pasa a ser «nada se borra fuera del camino de supresión de privacidad».
