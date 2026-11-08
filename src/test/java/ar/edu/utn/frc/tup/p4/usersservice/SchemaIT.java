@@ -112,4 +112,20 @@ class SchemaIT extends AbstractIntegrationTest {
                 "created_at",
                 "published_at");
     }
+
+    @Test
+    void a_legajo_is_retired_per_organization_never_twice_in_the_same_one() {
+        String hmac = "a".repeat(64);
+        String orgA = java.util.UUID.randomUUID().toString();
+        String orgB = java.util.UUID.randomUUID().toString();
+        String insert = "INSERT INTO retired_legajos (legajo_hmac, scope_key, retired_at) VALUES (?, ?, NOW(6))";
+
+        jdbc.update(insert, hmac, orgA);
+        jdbc.update(insert, hmac, orgB);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(insert, hmac, orgA))
+                .isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM retired_legajos WHERE legajo_hmac = ?",
+                Integer.class, hmac)).isEqualTo(2);
+    }
 }

@@ -104,11 +104,14 @@ CREATE TABLE privacy_admin_task_recipients (
     CONSTRAINT fk_privacy_task_recipient_task FOREIGN KEY (task_id) REFERENCES privacy_admin_tasks (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- A legajo is never reused: only its HMAC is kept, with no deadline (pending legal validation).
+-- A legajo is never reused inside its organization: only its HMAC is kept, with no deadline (pending legal
+-- validation). Legajos are unique per organization (V160), so the key is (scope_key, legajo_hmac): retiring
+-- 12345 in one organization does not block 12345 in another. scope_key is the organization id or PLATFORM.
 CREATE TABLE retired_legajos (
-    legajo_hmac CHAR(64)    NOT NULL PRIMARY KEY,
+    legajo_hmac CHAR(64)    NOT NULL,
     scope_key   VARCHAR(36) NOT NULL,
-    retired_at  DATETIME(6) NOT NULL
+    retired_at  DATETIME(6) NOT NULL,
+    PRIMARY KEY (scope_key, legajo_hmac)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- users / users_audit: anonymization marker and the "data under review" flag (art. 16.6 blocking).

@@ -37,3 +37,12 @@ its category). The immediate deletion of category A is never editable.
 Publishing a template that changes an already published term must notify affected members (PP-12). Until it
 is resolved, `users.privacy.templates.publish-enabled` stays `false` in production. The category B floor (30
 days) has no legal source and must be validated.
+
+## Retired student numbers (legajos)
+
+A student number is unique **per organization** (V160). When an account is erased only the HMAC of its number is
+kept, in `retired_legajos` with primary key `(scope_key, legajo_hmac)`, where `scope_key` is the organization id (or
+`PLATFORM`): the number is retired **in that organization only**, so retiring 12345 in one institution never
+blocks 12345 in another. The HMAC itself does not include the organization (`LegajoHasher` is unchanged); the
+organization is part of the key. The row has no term, which is pending legal validation (it may be personal data).
+The registration check against this table and the reveal of a sealed identity arrive in PR 3.
