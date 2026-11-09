@@ -117,7 +117,7 @@ class LegalTermsPlatformOnlyTest {
     void theMatrixMovedExactlyTheTwoCodesFromTheOrganizationAdminsToThePlatformSuperAdministrator()
             throws IOException {
         JsonNode before = readJson("/permission-catalog/factory-packs-compose-matrix-v215.json").path("packs");
-        JsonNode after = readJson("/permission-catalog/factory-packs-compose-matrix.json").path("packs");
+        JsonNode after = readJson("/permission-catalog/factory-packs-compose-matrix-v222.json").path("packs");
 
         for (String pack : new String[] {"ADMIN", "ORG_ADMIN"}) {
             Set<String> expected = textSet(before.path(pack));

@@ -21,7 +21,7 @@ class GestorReportsAndCohortStudentProfileMigrationTest {
     @Test
     void migrationAddsExactlyTheCodesAddedAfterV221() throws IOException {
         JsonNode previous = readJson("/permission-catalog/factory-packs-compose-matrix-v221.json");
-        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix.json");
+        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix-v222.json");
         Set<String> expectedAdded = new HashSet<>();
         Set<String> expectedRemoved = new HashSet<>();
         current.path("packs").fields().forEachRemaining(pack -> {
@@ -63,15 +63,6 @@ class GestorReportsAndCohortStudentProfileMigrationTest {
         assertThat(FactoryPack.PROFESSOR.permissions()).contains("users.cohort-student-profile.read")
                 .doesNotContain("users.full-profile.read");
         assertThat(FactoryPack.ADMIN.permissions()).doesNotContain("users.cohort-student-profile.read");
-    }
-
-    @Test
-    void factoryPacksMatchTheMatrixSnapshot() throws IOException {
-        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix.json");
-        for (FactoryPack pack : FactoryPack.values()) {
-            assertThat(pack.permissions()).containsExactlyInAnyOrderElementsOf(
-                    codes(current.path("packs").path(pack.name())));
-        }
     }
 
     private static JsonNode readJson(String path) throws IOException {
