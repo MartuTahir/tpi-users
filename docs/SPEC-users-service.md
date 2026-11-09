@@ -2549,5 +2549,5 @@ Antes de integrar, verificar en este orden — **el orden importa**:
 
 - **Decisión:** users-service es el dueño de la retención de datos personales y el orquestador de los derechos de acceso, rectificación, supresión y oposición (Ley 25.326). Las plantillas de plazos por institución, los pisos de plataforma y el calendario hábil viven acá.
 - **Por qué:** la baja lógica (`deleted_at`) no es suprimir (art. 4 inc. 7 y art. 16); los T&C prometen plazos y baja efectiva.
-- **Alcance de esta etapa:** esquema y cadenas de auditoría inmutables (V220-V223), inventario de datos personales con test de cobertura, máquina de estados y plazos; el resto sigue en PRs posteriores.
+- **Alcance de esta etapa:** esquema y cadenas de auditoría inmutables (V223-V226), inventario de datos personales con test de cobertura, máquina de estados y plazos; el resto sigue en PRs posteriores.
 - **Detalle técnico:** `docs/privacy/ARCHITECTURE.md`, `RETENTION.md`, `DATA-INVENTORY.md`, `AUDIT.md`. La regla 6 de `AGENTS.md` pasa a ser «nada se borra fuera del camino de supresión de privacidad».
