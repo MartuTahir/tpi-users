@@ -151,6 +151,13 @@ abstract class AbstractPrivacyIT extends AbstractIntegrationTest {
         if (reason != null) {
             body.put("reason", reason);
         }
+        if ("RECTIFICATION".equals(type) || "UPDATE".equals(type)) {
+            Map<String, String> item = new LinkedHashMap<>();
+            item.put("data_key", "users.identity");
+            item.put("field_name", "first_names");
+            item.put("new_value", "Corrected");
+            body.put("items", java.util.List.of(item));
+        }
         return call("POST", "/api/users/me/data-requests", person, withConfirmation(body));
     }
 }

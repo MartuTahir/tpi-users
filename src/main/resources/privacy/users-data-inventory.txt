@@ -84,3 +84,13 @@ retention_holds | users.data_requests | kept for its category term, then anonymi
 retention_hold_acks | users.data_requests | kept for its category term, then anonymized | hold_id,service,hold_event,received_at, |
 privacy_objections | users.preferences | physical delete when the identity is sealed | user_id,function_code,active, |
 ai_transfer_consents | users.preferences | physical delete when the identity is sealed | user_id,granted, |
+data_batches | users.data_requests | kept for its category term, then anonymized | created_by,kind,number,reason_id,status,quarantine_until,executed_at, |
+data_batch_members | users.data_requests | kept for its category term, then anonymized | batch_id,user_id,status,request_id,detail, |
+data_batch_approvals | users.data_requests | kept for its category term, then anonymized | batch_id,approver_id,approved_at, |
+erasure_ledger_replica | - | - |  | 
+inactivity_warnings | users.data_requests | kept for its category term, then anonymized | user_id,issued_by,issued_at,expires_at,delivery_status,status, |
+privacy_export_parts | - | - |  | 
+privacy_exports | - | - |  | 
+privacy_restores | - | - |  | 
+retention_hold_requests | users.data_requests | kept for its category term, then anonymized | service,source_event_id,user_id,reason_code,status,hold_id,requested_at,expires_at,decided_by,decided_at, |
+retention_template_rollouts | - | - |  | 

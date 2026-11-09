@@ -51,6 +51,10 @@ class ProdProfileBootstrapIT extends AbstractIntegrationTest {
         registry.add("JWT_ACTIVE_KID", () -> "dev");
         registry.add("ADMIN_BOOTSTRAP_EMAIL", () -> ADMIN_EMAIL);
         registry.add("AUTHZ_SERVICE_CLIENT_SECRET", () -> "prod-test-service-secret");
+        registry.add("PRIVACY_SEAL_KEY", () -> "c2VhbC1rZXktZm9yLXRlc3RzLTMyLWJ5dGVzLWxvbmch");
+        registry.add("PRIVACY_LEGAJO_PEPPER", () -> "prod-test-pepper");
+        // The object storage of this test does not exist; the rehydration is covered by LedgerRehydratorIT.
+        registry.add("users.privacy.ledger.rehydrate-on-start", () -> "false");
         registry.add("users.bootstrap.enabled", () -> "true");
     }
 
