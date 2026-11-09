@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OrganizationBranding;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OrganizationBrandingRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformOrganizationCreateRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformOrganizationResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Mascot;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
@@ -51,9 +52,12 @@ class PlatformOrganizationServiceTest {
 
     private final StaffInvitationTokenService tokens = mock(StaffInvitationTokenService.class);
     private final WhitelistService whitelist = mock(WhitelistService.class);
+    private final OrganizationLifecycleEventBackfillService lifecycleEvents =
+            mock(OrganizationLifecycleEventBackfillService.class);
     private final PlatformOrganizationService service = new PlatformOrganizationService(organizations,
             lifecycle, whitelist, tokens, audit, logos,
-            new PlatformOrganizationSupport(effective, tokens, logos));
+            new PlatformOrganizationSupport(effective, tokens, logos),
+            lifecycleEvents);
 
     @Test
     void aPlatformPermissionOnAnOrganizationAccountDoesNotAuthorizePlatformReads() {
@@ -102,7 +106,7 @@ class PlatformOrganizationServiceTest {
 
         service.create(actor, request);
 
-        verify(audit).publishCreated(organization, List.of("example.edu"));
+        verify(lifecycleEvents).publishIfNeeded(organization.getId(), List.of("example.edu"));
         assertThat(java.util.Arrays.stream(Organization.class.getDeclaredFields())
                 .noneMatch(field -> field.getName().toLowerCase(java.util.Locale.ROOT).contains("emaildomain"))).isTrue();
     }
@@ -190,6 +194,16 @@ class PlatformOrganizationServiceTest {
     @Test
     void creation_requires_the_git_link_when_the_request_omits_it() {
         assertThat(createSchool(null).isGitLinkRequired()).isTrue();
+    }
+
+    @Test
+    void creation_leaves_the_organization_without_a_mascot() {
+        Organization organization = createSchool(null);
+
+        assertThat(organization.getMascot()).isEqualTo(Mascot.NONE);
+        assertThat(organization.isMascotOnSignIn()).isFalse();
+        assertThat(organization.isMascotForStudents()).isFalse();
+        assertThat(organization.isMascotForStaff()).isFalse();
     }
 
     private Organization createSchool(Boolean gitLinkRequired) {

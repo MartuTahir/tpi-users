@@ -99,11 +99,11 @@ class FactoryPackTest {
     void gestorGetsTheHandoffPermissionsIncludingMarketplaceRead() {
         assertThat(FactoryPack.GESTOR.permissions()).hasSize(127).contains(
                 "users.users.read", "users.users.write", "users.roles.write",
-                "backoffice.reports.write",
+                "backoffice.reports.read", "backoffice.reports.write",
                 "engine-challenge.marketplace.read", "notifications.moderation.read",
                 "community.moderator.write", "roadmap.challenge-pool.read",
                 "course.attendances.read", "course.attendance.write", "community.cohort-oversight.read")
-                .doesNotContain("backoffice.alerts.read", "backoffice.reports.read");
+                .doesNotContain("backoffice.alerts.read", "backoffice.org-reports.read");
     }
 
     @Test

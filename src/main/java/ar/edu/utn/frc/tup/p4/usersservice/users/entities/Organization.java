@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.entities;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -37,6 +38,8 @@ public class Organization {
     private static final int MAX_LOGO_REF_LENGTH = 512;
     /** Maximum primary-color value length. */
     private static final int MAX_PRIMARY_COLOR_LENGTH = 32;
+    /** Maximum mascot value length. */
+    private static final int MAX_MASCOT_LENGTH = 32;
 
     /** Pattern accepted for public organization slugs. */
     private static final Pattern SLUG_PATTERN = Pattern.compile("^[a-z0-9][a-z0-9-]{2,39}$");
@@ -59,6 +62,11 @@ public class Organization {
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = MAX_STATUS_LENGTH)
     private Status status;
+
+    /** Lifecycle state most recently written to the Kafka outbox. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "lifecycle_published_status", length = MAX_STATUS_LENGTH)
+    private Status lifecyclePublishedStatus;
 
     /** Optional login/sidebar/topbar name; the organization name applies when absent. */
     @Column(name = "display_name", length = MAX_NAME_LENGTH)
@@ -84,6 +92,23 @@ public class Organization {
     /** Whether students must link a Git provider during onboarding; false until an admin requires it. */
     @Column(name = "git_link_required", nullable = false)
     private boolean gitLinkRequired;
+
+    /** Mascot the organization shows; {@code NONE} until an admin picks one. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "mascot", nullable = false, length = MAX_MASCOT_LENGTH)
+    private Mascot mascot = Mascot.NONE;
+
+    /** Whether the mascot is shown on sign-in and registration. */
+    @Column(name = "mascot_on_sign_in", nullable = false)
+    private boolean mascotOnSignIn;
+
+    /** Whether students see the mascot once signed in. */
+    @Column(name = "mascot_for_students", nullable = false)
+    private boolean mascotForStudents;
+
+    /** Whether professors and administrators see the mascot once signed in. */
+    @Column(name = "mascot_for_staff", nullable = false)
+    private boolean mascotForStaff;
 
     /** Own maximum of trusted devices per user; {@code null} follows the platform value. */
     @Column(name = "trusted_devices_max")
@@ -258,6 +283,16 @@ public class Organization {
         return status;
     }
 
+    /** @return the lifecycle status most recently written to the Kafka outbox, or {@code null} before backfill */
+    public Status getLifecyclePublishedStatus() {
+        return lifecyclePublishedStatus;
+    }
+
+    /** Records the current status as written to the Kafka outbox in the current transaction. */
+    public void markLifecyclePublishedStatus() {
+        this.lifecyclePublishedStatus = status;
+    }
+
     /** @return the optional external logo URL
      * @implSpec Overrides must return the persisted logo URL unchanged.
      */
@@ -295,6 +330,55 @@ public class Organization {
     public void setGitLinkRequired(boolean required) {
         this.gitLinkRequired = required;
         this.updatedAt = Instant.now();
+    }
+
+    /** @return the mascot the organization shows, {@code NONE} when off */
+    public Mascot getMascot() {
+        return mascot;
+    }
+
+    /** @return whether the mascot is shown on sign-in and registration */
+    public boolean isMascotOnSignIn() {
+        return mascotOnSignIn;
+    }
+
+    /** @return whether students see the mascot once signed in */
+    public boolean isMascotForStudents() {
+        return mascotForStudents;
+    }
+
+    /** @return whether professors and administrators see the mascot once signed in */
+    public boolean isMascotForStaff() {
+        return mascotForStaff;
+    }
+
+    /** Changes the mascot and where it is shown. With {@code NONE} every place is stored as off.
+     * @param newMascot the mascot to show, or {@code NONE} to turn it off
+     * @param onSignIn whether it is shown on sign-in and registration
+     * @param forStudents whether students see it once signed in
+     * @param forStaff whether professors and administrators see it once signed in
+     */
+    public void changeMascot(Mascot newMascot, boolean onSignIn, boolean forStudents, boolean forStaff) {
+        boolean off = newMascot == Mascot.NONE;
+        this.mascot = newMascot;
+        this.mascotOnSignIn = !off && onSignIn;
+        this.mascotForStudents = !off && forStudents;
+        this.mascotForStaff = !off && forStaff;
+        this.updatedAt = Instant.now();
+    }
+
+    /** @return the mascot to show before a session exists, {@code NONE} when sign-in is off */
+    public Mascot signInMascot() {
+        return mascotOnSignIn ? mascot : Mascot.NONE;
+    }
+
+    /** Mascot a signed-in person of this organization sees.
+     * @param role role of the signed-in person
+     * @return the mascot, {@code NONE} when their group does not see it
+     */
+    public Mascot mascotFor(Role role) {
+        boolean shown = role == Role.STUDENT ? mascotForStudents : mascotForStaff;
+        return shown ? mascot : Mascot.NONE;
     }
 
     /** @return the own maximum of trusted devices, or {@code null} to follow the platform value */

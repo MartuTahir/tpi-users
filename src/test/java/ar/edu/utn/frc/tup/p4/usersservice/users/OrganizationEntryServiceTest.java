@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.GoogleProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Mascot;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationEntryService;
@@ -44,6 +45,32 @@ class OrganizationEntryServiceTest {
         assertThat(service.publicContext("acme").logoUrl())
                 .isEqualTo("/api/users/public/organizations/acme/logo/6f1c0f4e-0000-4000-8000-000000000001");
         assertThat(service.publicContext("beta").logoUrl()).isEqualTo("https://cdn.example.edu/logo.png");
+    }
+
+    @Test
+    void the_sign_in_mascot_is_none_by_default() {
+        Organization organization = Organization.create("acme", "Acme");
+
+        assertThat(contextOf(organization).signInMascot()).isEqualTo(Mascot.NONE);
+    }
+
+    @Test
+    void the_sign_in_mascot_is_the_chosen_one_only_when_shown_on_sign_in() {
+        Organization shown = Organization.create("acme", "Acme");
+        shown.changeMascot(Mascot.ROBOT, true, false, false);
+        Organization hidden = Organization.create("acme", "Acme");
+        hidden.changeMascot(Mascot.ROBOT, false, true, true);
+
+        assertThat(contextOf(shown).signInMascot()).isEqualTo(Mascot.ROBOT);
+        assertThat(contextOf(hidden).signInMascot()).isEqualTo(Mascot.NONE);
+    }
+
+    private OrganizationEntryService.OrganizationPublicResponse contextOf(Organization organization) {
+        OrganizationRepository repository = mock(OrganizationRepository.class);
+        when(repository.findBySlugAndStatus("acme", Organization.Status.ACTIVE))
+                .thenReturn(Optional.of(organization));
+        return new OrganizationEntryService(repository, new GoogleProperties(""),
+                new OrganizationLogoUrls("/api/users/public", "https://app.example.edu")).publicContext("acme");
     }
 
     private OrganizationEntryService service(GoogleProperties google) {

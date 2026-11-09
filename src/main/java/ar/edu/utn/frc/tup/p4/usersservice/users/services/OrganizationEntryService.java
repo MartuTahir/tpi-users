@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.config.GoogleProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Mascot;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import org.springframework.stereotype.Service;
@@ -60,7 +61,7 @@ public class OrganizationEntryService {
         Organization organization = requireActive(slug);
         return new OrganizationPublicResponse(
                 organization.getSlug(), organization.getName(), organization.getDisplayName(), logoUrls.url(organization),
-                organization.getPrimaryColor(), accessMethods(), false);
+                organization.getPrimaryColor(), accessMethods(), false, organization.signInMascot());
     }
 
     private List<String> accessMethods() {
@@ -76,6 +77,7 @@ public class OrganizationEntryService {
      * @param primaryColor optional organization brand color
      * @param accessMethods authentication methods enabled for this entry page
      * @param selfRegistration whether public self-registration is enabled
+     * @param signInMascot mascot shown on sign-in and registration; {@code NONE} when off
      */
     public record OrganizationPublicResponse(String slug, String name,
                                              @com.fasterxml.jackson.annotation.JsonProperty("display_name") String displayName,
@@ -83,5 +85,7 @@ public class OrganizationEntryService {
                                              @com.fasterxml.jackson.annotation.JsonProperty("primary_color") String primaryColor,
                                              @com.fasterxml.jackson.annotation.JsonProperty("access_methods") List<String> accessMethods,
                                               @com.fasterxml.jackson.annotation.JsonProperty("self_registration")
-                                              boolean selfRegistration) { }
+                                              boolean selfRegistration,
+                                              @com.fasterxml.jackson.annotation.JsonProperty("sign_in_mascot")
+                                              Mascot signInMascot) { }
 }

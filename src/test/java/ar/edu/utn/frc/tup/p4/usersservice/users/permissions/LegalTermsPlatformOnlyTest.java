@@ -128,9 +128,16 @@ class LegalTermsPlatformOnlyTest {
         Set<String> platform = textSet(before.path("PLATFORM_SUPER_ADMIN"));
         platform.addAll(LEGAL_TERMS);
         assertThat(textSet(after.path("PLATFORM_SUPER_ADMIN"))).isEqualTo(platform);
-        for (String pack : new String[] {"STUDENT", "PROFESSOR", "GESTOR", "PLATFORM_VIEWER"}) {
+        for (String pack : new String[] {"STUDENT", "PLATFORM_VIEWER"}) {
             assertThat(textSet(after.path(pack))).isEqualTo(textSet(before.path(pack)));
         }
+        // V222 added one code to each of these two packs; nothing else moved.
+        Set<String> professor = textSet(before.path("PROFESSOR"));
+        professor.add("users.cohort-student-profile.read");
+        assertThat(textSet(after.path("PROFESSOR"))).isEqualTo(professor);
+        Set<String> gestor = textSet(before.path("GESTOR"));
+        gestor.add("backoffice.reports.read");
+        assertThat(textSet(after.path("GESTOR"))).isEqualTo(gestor);
     }
 
     @Test
