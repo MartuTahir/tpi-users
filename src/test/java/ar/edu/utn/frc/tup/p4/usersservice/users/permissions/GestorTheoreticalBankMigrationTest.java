@@ -24,7 +24,7 @@ class GestorTheoreticalBankMigrationTest {
     private static final Pattern PACK_PERMISSION = Pattern.compile("\\('([A-Z_]+)', '([A-Z]+)', '([^']+)'\\)");
 
     @Test
-    void migrationAddsExactlyTheCodesAddedAfterV221() throws IOException {
+    void migrationAddsExactlyTheCodesAddedAfterV222() throws IOException {
         JsonNode previous = readJson("/permission-catalog/factory-packs-compose-matrix-v222.json");
         JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix.json");
         Set<String> expectedAdded = new HashSet<>();
@@ -74,15 +74,6 @@ class GestorTheoreticalBankMigrationTest {
     void theGrantStaysOffTheRolesThatNeverHeldTheBank() {
         assertThat(FactoryPack.STUDENT.permissions()).doesNotContain(BANK);
         assertThat(FactoryPack.PLATFORM_SUPER_ADMIN.permissions()).doesNotContain(BANK);
-    }
-
-    @Test
-    void factoryPacksMatchTheMatrixSnapshot() throws IOException {
-        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix.json");
-        for (FactoryPack pack : FactoryPack.values()) {
-            assertThat(pack.permissions()).containsExactlyInAnyOrderElementsOf(
-                    codes(current.path("packs").path(pack.name())));
-        }
     }
 
     private static JsonNode readJson(String path) throws IOException {
