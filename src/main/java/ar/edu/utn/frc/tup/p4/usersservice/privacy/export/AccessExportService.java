@@ -257,7 +257,7 @@ public class AccessExportService {
             Map<String, Object> extra = new HashMap<>();
             extra.put("export_available_days", RETENTION_DAYS);
             notifier.notifyPerson(confirmed, PrivacyEventTypes.REQUEST_COMPLETED, extra);
-            lifecycle.advance(confirmed, DataRequestAction.INFORM, null, "INFORMED");
+            lifecycle.informUnlessOfficial(confirmed, null, "INFORMED");
             Map<String, Object> payload = new HashMap<>();
             payload.put("execution_id", executionId.toString());
             payload.put("user_id", request.userId().toString());

@@ -131,7 +131,7 @@ public class PrivacyAdminService {
         DataRequestRepository.Filter filter = filter(actor, status);
         long total = requests.count(filter);
         List<DataRequestResponse> content = requests.page(filter, pageSize, pageNumber * pageSize)
-                .stream().map(r -> views.of(r, false)).toList();
+                .stream().map(r -> views.of(r, false).withOwn(r.userId().equals(actor.id()))).toList();
         return new CollectionPageResponse<>(content, pageNumber, pageSize, total,
                 (int) Math.ceil(total / (double) pageSize));
     }
@@ -169,7 +169,7 @@ public class PrivacyAdminService {
             audit.access(DataRequestService.chainScope(request), "REQUEST_IDENTITY_READ",
                     actor.id(), request.userId(), request.number());
         }
-        return new AdminRequestResponse(views.of(request, true), identity,
+        return new AdminRequestResponse(views.of(request, true).withOwn(request.userId().equals(actor.id())), identity,
                 resolvers.mayResolve(actor.id(), request), elevated);
     }
 
@@ -266,12 +266,26 @@ public class PrivacyAdminService {
         };
     }
 
-    private DataRequest visible(Actor actor, UUID id) {
+    /**
+     * @param actor the admin
+     * @param id    the request
+     * @return the request, when the admin may see it (otherwise 404)
+     */
+    public DataRequest visible(Actor actor, UUID id) {
         return actor.platform() ? guard.forPlatform(actor.id(), id)
                 : guard.forOrganization(actor.id(), actor.organizationId(), id);
     }
 
-    private DataRequest resolve(Actor actor, UUID id, Confirmation confirmed) {
+    /**
+     * The checks every resolving action shares: the admin sees the request, may resolve it, has an
+     * authenticator app and confirmed with password and second factor.
+     *
+     * @param actor     the admin
+     * @param id        the request
+     * @param confirmed password and second factor
+     * @return the request
+     */
+    public DataRequest resolve(Actor actor, UUID id, Confirmation confirmed) {
         DataRequest request = visible(actor, id);
         if (!resolvers.mayResolve(actor.id(), request)) {
             throw ApiException.accessDenied();

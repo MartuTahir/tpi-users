@@ -38,6 +38,9 @@ public final class PrivacyDtos {
     /** Maximum length of an evidence reference. */
     public static final int REF_LENGTH = 255;
 
+    /** Longest response timeout of a service, in hours (30 days). */
+    public static final int MAX_TIMEOUT_HOURS = 720;
+
     /** Most people in one erasure batch. */
     public static final int BATCH_MAX = 500;
 
@@ -174,6 +177,7 @@ public final class PrivacyDtos {
      * @param scopeDataKeys    data keys the request is limited to
      * @param createdAt        creation instant
      * @param timeline         what happened, when and with which role
+     * @param isOwn            whether the request is about the caller (the UI disables self-resolution)
      */
     public record DataRequestResponse(
             String id,
@@ -193,7 +197,19 @@ public final class PrivacyDtos {
             @JsonProperty("decision_norm") String decisionNorm,
             @JsonProperty(SCOPE_DATA_KEYS) String scopeDataKeys,
             @JsonProperty("created_at") Instant createdAt,
-            List<TimelineEntry> timeline) { }
+            List<TimelineEntry> timeline,
+            @JsonProperty("is_own") boolean isOwn) {
+
+        /**
+         * @param own whether the request is about the caller
+         * @return the same row with that flag
+         */
+        public DataRequestResponse withOwn(boolean own) {
+            return new DataRequestResponse(id, number, type, status, requesterType, channel, responseChannel,
+                    resolutionTier, locale, declaredReceivedAt, dueAt, warningAt, overdue, decision, decisionNorm,
+                    scopeDataKeys, createdAt, timeline, own);
+        }
+    }
 
     /**
      * The identity block of a request, only with an active privacy elevation.

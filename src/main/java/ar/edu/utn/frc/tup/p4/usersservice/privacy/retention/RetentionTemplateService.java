@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.usersservice.privacy.retention;
 
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.audit.PrivacyAuditService;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.audit.PrivacyScope;
+import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.OperationsDtos.TemplateDiff;
+import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.OperationsDtos.TemplateVersionView;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.FloorBody;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.TemplateResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.TermBody;
@@ -24,6 +26,10 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.HashMap;
+import java.util.Objects;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -37,7 +43,8 @@ import java.util.UUID;
  * Publishing is switched off until PP-12 (notifying members) is resolved.
  */
 // Javadoc keeps one line per @param.
-@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass", "PMD.CouplingBetweenObjects"})
+@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass", "PMD.CouplingBetweenObjects", "PMD.AvoidDuplicateLiterals",
+        "PMD.AvoidInstantiatingObjectsInLoops"})
 @Service
 public class RetentionTemplateService {
 
@@ -246,6 +253,67 @@ public class RetentionTemplateService {
      */
     @Transactional(readOnly = true)
     public List<FloorBody> floors() {
+        return floorList();
+    }
+
+    /**
+     * @param scopeKey organization id or PLATFORM
+     * @return the versions of the template of that scope, newest first
+     */
+    @Transactional(readOnly = true)
+    public List<TemplateVersionView> versions(String scopeKey) {
+        return jdbc.query("SELECT version, status, created_by, published_at FROM retention_templates WHERE "
+                + "scope_key = ? ORDER BY version DESC", (rs, n) -> new TemplateVersionView(rs.getInt("version"),
+                rs.getString("status"), rs.getString("created_by"),
+                rs.getObject("published_at", LocalDateTime.class) == null ? null
+                        : rs.getObject("published_at", LocalDateTime.class)
+                        .toInstant(ZoneOffset.UTC)), scopeKey);
+    }
+
+    /**
+     * Terms that differ between two versions of the template of a scope.
+     *
+     * @param scopeKey organization id or PLATFORM
+     * @param from     first version
+     * @param to       second version
+     * @return the data keys whose term changed, was added or was removed
+     */
+    @Transactional(readOnly = true)
+    public TemplateDiff diff(String scopeKey, int from, int to) {
+        Map<String, Integer> before = termsOf(scopeKey, from);
+        Map<String, Integer> after = termsOf(scopeKey, to);
+        Map<String, Map<String, Integer>> changes = new TreeMap<>();
+        Set<String> keys = new TreeSet<>(before.keySet());
+        keys.addAll(after.keySet());
+        for (String key : keys) {
+            Integer a = before.get(key);
+            Integer b = after.get(key);
+            if (!Objects.equals(a, b)) {
+                Map<String, Integer> change = new LinkedHashMap<>();
+                change.put("from", a);
+                change.put("to", b);
+                changes.put(key, change);
+            }
+        }
+        return new TemplateDiff(from, to, changes);
+    }
+
+    private Map<String, Integer> termsOf(String scopeKey, int version) {
+        List<String> ids = jdbc.queryForList("SELECT id FROM retention_templates WHERE scope_key = ? AND "
+                + "version = ?", String.class, scopeKey, version);
+        if (ids.isEmpty()) {
+            throw ApiException.privacy(UsersErrorCode.USERS_RETENTION_TEMPLATE_INVALID_STATE, "Unknown version",
+                    "The template has no such version.", Map.of("version", version));
+        }
+        Map<String, Integer> terms = new HashMap<>();
+        jdbc.query("SELECT data_key, term_days FROM retention_template_terms WHERE template_id = ?",
+                rs -> {
+                    terms.put(rs.getString(1), rs.getInt(2));
+                }, ids.get(0));
+        return terms;
+    }
+
+    private List<FloorBody> floorList() {
         return jdbc.query("SELECT category, min_days, recommended_days FROM retention_floors "
                 + "ORDER BY category", (rs, row) -> new FloorBody(rs.getString("category"),
                 rs.getInt("min_days"), rs.getInt("recommended_days")));

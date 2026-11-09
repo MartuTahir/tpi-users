@@ -59,6 +59,9 @@ public class DataRequestService {
     /** Channel: the person filed it from the profile. */
     public static final String CHANNEL_PROFILE = "PROFILE";
 
+    /** Response channel: an administrator delivers the answer through the institutional channel. */
+    public static final String OFFICIAL_CHANNEL = "OFFICIAL_CHANNEL";
+
     /** Channel: staff logged a written request. */
     public static final String CHANNEL_STAFF = "STAFF_WRITTEN";
 
@@ -73,6 +76,9 @@ public class DataRequestService {
 
     /** Task: nobody can resolve. */
     public static final String TASK_RESOLVER_UNAVAILABLE = "RESOLVER_UNAVAILABLE";
+
+    /** Task: tell the external recipients of the data (art. 16.4). */
+    public static final String TASK_EXTERNAL_RECIPIENTS = "EXTERNAL_RECIPIENT_NOTICE";
 
     /** Permission of whoever executes an organization request. */
     private static final String ORG_EXECUTE = "users.data-requests.execute";
@@ -337,6 +343,10 @@ public class DataRequestService {
                     Map.of("partial", decision == DataRequestDecision.APPROVE_PARTIAL));
             tasks.issue(chain, TASK_EXECUTION, decided.id(), decided.number(), decided.tier(),
                     executors(decided), decided.dueAt(), decided.overdue());
+            if (reachesExternalRecipients(decided)) {
+                tasks.issue(chain, TASK_EXTERNAL_RECIPIENTS, decided.id(), decided.number(), decided.tier(),
+                        executors(decided), decided.dueAt(), decided.overdue());
+            }
         }
         return decided;
     }
@@ -421,6 +431,22 @@ public class DataRequestService {
                 .map(UUID::fromString).filter(id -> resolvers.holdsPlatformResolve(id)).toList();
     }
 
+    /**
+     * Erasure and rectification must also be told to the external recipients of the data (art. 16.4).
+     *
+     * @param request the approved request
+     * @return whether the catalog names any external recipient for it
+     */
+    private boolean reachesExternalRecipients(DataRequest request) {
+        if (request.type() != DataRequestType.ERASURE && request.type() != DataRequestType.RECTIFICATION
+                && request.type() != DataRequestType.UPDATE) {
+            return false;
+        }
+        Integer external = jdbc.queryForObject("SELECT COUNT(*) FROM privacy_data_catalog WHERE recipients <> "
+                + "'NONE'", Integer.class);
+        return external != null && external > 0;
+    }
+
     private List<UUID> executors(DataRequest request) {
         return resolvers.resolvers(request).stream()
                 .filter(id -> resolvers.holds(id, request.tier() == ResolutionTier.ORGANIZATION
@@ -441,6 +467,23 @@ public class DataRequestService {
     @Transactional
     public DataRequest advance(DataRequest request, DataRequestAction action, UUID actorId, String event) {
         return move(request, action, actorId, event, actorId == null ? SYSTEM : RESOLVER);
+    }
+
+    /**
+     * Closes a confirmed request as INFORMED, except when the person asked for the official channel: then an
+     * administrator delivers the answer and registers it, and the request waits in CONFIRMED_BY_ALL.
+     *
+     * @param confirmed the request (CONFIRMED_BY_ALL)
+     * @param actorId   who closes it, or null for the system
+     * @param event     timeline event code
+     * @return the request after the step
+     */
+    @Transactional
+    public DataRequest informUnlessOfficial(DataRequest confirmed, UUID actorId, String event) {
+        if (OFFICIAL_CHANNEL.equals(confirmed.responseChannel())) {
+            return confirmed;
+        }
+        return move(confirmed, DataRequestAction.INFORM, actorId, event, actorId == null ? SYSTEM : RESOLVER);
     }
     private DataRequest move(DataRequest request, DataRequestAction action, UUID actorId,
                              String event, String role) {

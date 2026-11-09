@@ -162,6 +162,9 @@ public final class UsersPermissions {
     /** Re-apply the erasures of the ledger after a restore (platform). */
     public static final String PLATFORM_PRIVACY_RESTORES_EXECUTE = "platform.privacy-restores.execute";
 
+    /** Change the services the orchestrator waits for (platform). */
+    public static final String PLATFORM_PRIVACY_SERVICES_WRITE = "platform.privacy-services.write";
+
     /** Read the privacy audit of the platform (platform). */
     public static final String PLATFORM_PRIVACY_AUDIT_READ = "platform.privacy-audit.read";
 

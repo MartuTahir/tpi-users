@@ -338,7 +338,7 @@ public class RectificationService {
             DataRequest confirmed = lifecycle.advance(request, DataRequestAction.CONFIRM_ALL, null,
                     "CONFIRMED_BY_ALL");
             notifier.notifyPerson(confirmed, PrivacyEventTypes.REQUEST_COMPLETED, new HashMap<>());
-            lifecycle.advance(confirmed, DataRequestAction.INFORM, null, "INFORMED");
+            lifecycle.informUnlessOfficial(confirmed, null, "INFORMED");
             Map<String, Object> payload = new HashMap<>();
             payload.put("execution_id", executionId.toString());
             payload.put("request_id", request.id().toString());

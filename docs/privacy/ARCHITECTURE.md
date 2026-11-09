@@ -74,6 +74,7 @@ templates, calendar and profiles are per scope.
 | Erasure ledger replica and rehydration | `privacy.ledger` (`V231`) |
 | Sweep, restore, chain truncation, batches, inactivity, template rollouts | `privacy.automation` (`V232`-`V234`) |
 | Readers of `privacy.events` (the only classes that know spring-kafka) | `privacyevents` |
+| Inventory and dry run of a request, executions with their manual steps (resend, justify, external recipients, official-channel delivery), expected services | `privacy.operations` (`V235`) |
 
 Events and internal endpoints: [EVENTS.md](EVENTS.md). Expansion to other services:
 [EXPANSION-GUIDE.md](EXPANSION-GUIDE.md). Matrix by legal provision: [COMPLIANCE-MATRIX.md](COMPLIANCE-MATRIX.md).
@@ -82,7 +83,7 @@ Restoring a backup: [../runbooks/privacy-restore.md](../runbooks/privacy-restore
 ## Not implemented yet
 
 Objections to functions that are not seeded and RESTRICTION requests cannot be executed (they can be filed and
-resolved); the notice task to external assignees is not built; batches and the sweep cover only organization
+resolved); the external-recipient task has no deadline of its own; batches and the sweep cover only organization
 accounts and the platform tables respectively.
 
 ## API contract

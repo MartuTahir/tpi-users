@@ -94,3 +94,5 @@ privacy_exports | - | - |  |
 privacy_restores | - | - |  | 
 retention_hold_requests | users.data_requests | kept for its category term, then anonymized | service,source_event_id,user_id,reason_code,status,hold_id,requested_at,expires_at,decided_by,decided_at, |
 retention_template_rollouts | - | - |  | 
+execution_response_justifications | - | - |  | 
+data_request_followups | - | - |  | 

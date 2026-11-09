@@ -91,6 +91,67 @@
         } ]
       }
     },
+    "/api/users/admin/privacy/audit/export" : {
+      "get" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Export the audit trail of the organization as CSV (needs a privacy elevation)",
+        "operationId" : "exportOrg",
+        "parameters" : [ {
+          "name" : "table",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "AUDIT"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
     "/api/users/admin/privacy/audit/mine" : {
       "get" : {
         "tags" : [ "Privacy: organization admin" ],
@@ -1050,6 +1111,70 @@
         } ]
       }
     },
+    "/api/users/admin/privacy/data-requests/{id}/delivery" : {
+      "post" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Register the delivery of the answer through the official channel",
+        "operationId" : "deliveryOrg",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/StepBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
     "/api/users/admin/privacy/data-requests/{id}/execute" : {
       "post" : {
         "tags" : [ "Privacy: organization admin" ],
@@ -1081,6 +1206,412 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/DataRequestResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/admin/privacy/data-requests/{id}/executions" : {
+      "get" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Executions of a request and what each service answered",
+        "operationId" : "executionsOrg",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ExecutionView"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/admin/privacy/data-requests/{id}/executions/{executionId}/resend" : {
+      "post" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Send the order of an execution again now",
+        "operationId" : "resendOrg",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "executionId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ElevationBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ExecutionView"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/admin/privacy/data-requests/{id}/external-recipients-notified" : {
+      "post" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Register that the external recipients of the data were told",
+        "operationId" : "externalOrg",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/StepBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/admin/privacy/data-requests/{id}/informed" : {
+      "post" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Mark as informed a request whose answer was delivered by hand",
+        "operationId" : "informedOrg",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ElevationBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object",
+                  "additionalProperties" : {
+                    "type" : "string"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/admin/privacy/data-requests/{id}/inventory" : {
+      "get" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Inventory per service of a request with the proposed decision",
+        "operationId" : "inventoryOrg",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InventoryResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/admin/privacy/data-requests/{id}/preview" : {
+      "post" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Dry run of the execution of a request; nothing changes",
+        "operationId" : "previewOrg",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PreviewResponse"
                 }
               }
             }
@@ -1219,6 +1750,87 @@
         "responses" : {
           "200" : {
             "description" : "OK"
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/admin/privacy/data-requests/{id}/responses/{responseId}/justification" : {
+      "post" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Accept an answer that is not EXECUTED, with a code and a note",
+        "operationId" : "justifyOrg",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "responseId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/JustificationBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ExecutionView"
+                  }
+                }
+              }
+            }
           },
           "400" : {
             "description" : "Validation failed. `type`: `validation`.",
@@ -2343,6 +2955,130 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/TemplateResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/admin/privacy/retention/template/versions" : {
+      "get" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Versions of the retention template of the organization",
+        "operationId" : "versionsOrg",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/TemplateVersionView"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/admin/privacy/retention/template/versions/{a}/diff/{b}" : {
+      "get" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Terms that differ between two versions of the template",
+        "operationId" : "diffOrg",
+        "parameters" : [ {
+          "name" : "a",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }, {
+          "name" : "b",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TemplateDiff"
                 }
               }
             }
@@ -3546,6 +4282,67 @@
         } ]
       }
     },
+    "/api/users/platform/privacy/audit/export" : {
+      "get" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Export the platform audit trail as CSV (needs a privacy elevation)",
+        "operationId" : "exportPlatform",
+        "parameters" : [ {
+          "name" : "table",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "AUDIT"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
     "/api/users/platform/privacy/audit/mine" : {
       "get" : {
         "tags" : [ "Privacy: platform" ],
@@ -4178,6 +4975,70 @@
         } ]
       }
     },
+    "/api/users/platform/privacy/data-requests/{id}/delivery" : {
+      "post" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Register the delivery of the answer of a platform request through the official channel",
+        "operationId" : "deliveryPlatform",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/StepBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
     "/api/users/platform/privacy/data-requests/{id}/execute" : {
       "post" : {
         "tags" : [ "Privacy: platform" ],
@@ -4209,6 +5070,412 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/DataRequestResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/platform/privacy/data-requests/{id}/executions" : {
+      "get" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Executions of a platform request and what each service answered",
+        "operationId" : "executionsPlatform",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ExecutionView"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/platform/privacy/data-requests/{id}/executions/{executionId}/resend" : {
+      "post" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Send the order of a platform execution again now",
+        "operationId" : "resendPlatform",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "executionId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ElevationBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ExecutionView"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/platform/privacy/data-requests/{id}/external-recipients-notified" : {
+      "post" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Register that the external recipients of a platform request's data were told",
+        "operationId" : "externalPlatform",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/StepBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/platform/privacy/data-requests/{id}/informed" : {
+      "post" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Mark as informed a platform request whose answer was delivered by hand",
+        "operationId" : "informedPlatform",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ElevationBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object",
+                  "additionalProperties" : {
+                    "type" : "string"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/platform/privacy/data-requests/{id}/inventory" : {
+      "get" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Inventory per service of a platform request with the proposed decision",
+        "operationId" : "inventoryPlatform",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InventoryResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/platform/privacy/data-requests/{id}/preview" : {
+      "post" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Dry run of the execution of a platform request; nothing changes",
+        "operationId" : "previewPlatform",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PreviewResponse"
                 }
               }
             }
@@ -4347,6 +5614,87 @@
         "responses" : {
           "200" : {
             "description" : "OK"
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/platform/privacy/data-requests/{id}/responses/{responseId}/justification" : {
+      "post" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Accept an answer that is not EXECUTED in a platform request",
+        "operationId" : "justifyPlatform",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        }, {
+          "name" : "responseId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/JustificationBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ExecutionView"
+                  }
+                }
+              }
+            }
           },
           "400" : {
             "description" : "Validation failed. `type`: `validation`.",
@@ -4701,6 +6049,59 @@
       }
     },
     "/api/users/platform/privacy/restores" : {
+      "get" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Restores from backup",
+        "operationId" : "restoreList",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/RestoreView"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      },
       "post" : {
         "tags" : [ "Privacy: platform automations" ],
         "summary" : "Re-apply the erasures remembered by the ledger after a restore (type RESTORE)",
@@ -4722,6 +6123,67 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/RestoreResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/platform/privacy/restores/{id}" : {
+      "get" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "One restore from backup",
+        "operationId" : "restoreDetail",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RestoreView"
                 }
               }
             }
@@ -5499,6 +6961,130 @@
         } ]
       }
     },
+    "/api/users/platform/privacy/retention/template/versions" : {
+      "get" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Versions of the platform retention template",
+        "operationId" : "versionsPlatform",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/TemplateVersionView"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/platform/privacy/retention/template/versions/{a}/diff/{b}" : {
+      "get" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Terms that differ between two versions of the platform template",
+        "operationId" : "diffPlatform",
+        "parameters" : [ {
+          "name" : "a",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }, {
+          "name" : "b",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TemplateDiff"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
     "/api/users/platform/privacy/sealed-identities/{userId}/reveal" : {
       "post" : {
         "tags" : [ "Privacy: sealed identity" ],
@@ -5530,6 +7116,131 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/RevealedIdentityResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/platform/privacy/services" : {
+      "get" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Services the orchestrator waits for",
+        "operationId" : "services",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ServiceView"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/platform/privacy/services/{service}" : {
+      "put" : {
+        "tags" : [ "Privacy: request operations" ],
+        "summary" : "Add or change an expected service",
+        "operationId" : "changeService",
+        "parameters" : [ {
+          "name" : "service",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ServiceBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ServiceView"
                 }
               }
             }
@@ -6121,6 +7832,9 @@
             "items" : {
               "$ref" : "#/components/schemas/TimelineEntry"
             }
+          },
+          "is_own" : {
+            "type" : "boolean"
           }
         }
       },
@@ -6168,6 +7882,80 @@
           "expires_at" : {
             "type" : "string",
             "format" : "date-time"
+          }
+        }
+      },
+      "ExecutionResponseView" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "service" : {
+            "type" : "string"
+          },
+          "phase" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "results" : {
+            "type" : "string"
+          },
+          "received_at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "justified" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "ExecutionView" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "supersedes_id" : {
+            "type" : "string"
+          },
+          "expected_services" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "pending_integration" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "resend_count" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "last_sent_at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "opened_at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "responses" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ExecutionResponseView"
+            }
           }
         }
       },
@@ -6299,6 +8087,20 @@
           }
         }
       },
+      "HoldSummary" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "reason_code" : {
+            "type" : "string"
+          }
+        }
+      },
       "IdentityBlock" : {
         "type" : "object",
         "properties" : {
@@ -6388,6 +8190,81 @@
         },
         "required" : [ "confirmation", "type", "user_id" ]
       },
+      "InventoryEntry" : {
+        "type" : "object",
+        "properties" : {
+          "data_key" : {
+            "type" : "string"
+          },
+          "service" : {
+            "type" : "string"
+          },
+          "section" : {
+            "type" : "string"
+          },
+          "category" : {
+            "type" : "string"
+          },
+          "action" : {
+            "type" : "string"
+          },
+          "term_days" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "recipients" : {
+            "type" : "string"
+          },
+          "integrated" : {
+            "type" : "boolean"
+          },
+          "blocked_by_hold" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "InventoryResponse" : {
+        "type" : "object",
+        "properties" : {
+          "request_id" : {
+            "type" : "string"
+          },
+          "entries" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/InventoryEntry"
+            }
+          },
+          "holds" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/HoldSummary"
+            }
+          },
+          "proposal" : {
+            "$ref" : "#/components/schemas/Proposal"
+          }
+        }
+      },
+      "JustificationBody" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string",
+            "maxLength" : 40,
+            "minLength" : 0
+          },
+          "note" : {
+            "type" : "string",
+            "maxLength" : 2000,
+            "minLength" : 0
+          },
+          "confirmation" : {
+            "$ref" : "#/components/schemas/ConfirmationBody"
+          }
+        },
+        "required" : [ "code", "confirmation" ]
+      },
       "ObjectionBody" : {
         "type" : "object",
         "properties" : {
@@ -6432,6 +8309,41 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/TermBody"
+            }
+          }
+        }
+      },
+      "PreviewLine" : {
+        "type" : "object",
+        "properties" : {
+          "service" : {
+            "type" : "string"
+          },
+          "category" : {
+            "type" : "string"
+          },
+          "target" : {
+            "type" : "string"
+          },
+          "rows" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        }
+      },
+      "PreviewResponse" : {
+        "type" : "object",
+        "properties" : {
+          "request_id" : {
+            "type" : "string"
+          },
+          "lines" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PreviewLine"
             }
           }
         }
@@ -6563,6 +8475,23 @@
           }
         }
       },
+      "Proposal" : {
+        "type" : "object",
+        "properties" : {
+          "decision" : {
+            "type" : "string"
+          },
+          "norm" : {
+            "type" : "string"
+          },
+          "reasons" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        }
+      },
       "PublicTermsResponse" : {
         "type" : "object",
         "properties" : {
@@ -6628,6 +8557,32 @@
           }
         }
       },
+      "RestoreView" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "started_by" : {
+            "type" : "string"
+          },
+          "started_at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "finished_at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "reapplied" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
       "RevealBody" : {
         "type" : "object",
         "properties" : {
@@ -6653,6 +8608,70 @@
             "format" : "date-time"
           }
         }
+      },
+      "ServiceBody" : {
+        "type" : "object",
+        "properties" : {
+          "status" : {
+            "type" : "string",
+            "minLength" : 1
+          },
+          "flows" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "response_timeout_hours" : {
+            "type" : "integer",
+            "format" : "int32",
+            "maximum" : 720,
+            "minimum" : 1
+          },
+          "confirmation" : {
+            "$ref" : "#/components/schemas/ConfirmationBody"
+          }
+        },
+        "required" : [ "confirmation", "status" ]
+      },
+      "ServiceView" : {
+        "type" : "object",
+        "properties" : {
+          "service" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "flows" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "response_timeout_hours" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "updated_at" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "StepBody" : {
+        "type" : "object",
+        "properties" : {
+          "note" : {
+            "type" : "string",
+            "maxLength" : 2000,
+            "minLength" : 0
+          },
+          "confirmation" : {
+            "$ref" : "#/components/schemas/ConfirmationBody"
+          }
+        },
+        "required" : [ "confirmation" ]
       },
       "SummaryResponse" : {
         "type" : "object",
@@ -6740,6 +8759,29 @@
           }
         }
       },
+      "TemplateDiff" : {
+        "type" : "object",
+        "properties" : {
+          "from" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "to" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "changes" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "object",
+              "additionalProperties" : {
+                "type" : "integer",
+                "format" : "int32"
+              }
+            }
+          }
+        }
+      },
       "TemplateDraftBody" : {
         "type" : "object",
         "properties" : {
@@ -6781,6 +8823,25 @@
             "items" : {
               "$ref" : "#/components/schemas/TermBody"
             }
+          }
+        }
+      },
+      "TemplateVersionView" : {
+        "type" : "object",
+        "properties" : {
+          "version" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "created_by" : {
+            "type" : "string"
+          },
+          "published_at" : {
+            "type" : "string",
+            "format" : "date-time"
           }
         }
       },

@@ -282,15 +282,15 @@ public class PrivacyExecutionService {
      * @return how many executions were resent or timed out
      */
     public int sweepTimeouts(Duration interval) {
-        LocalDateTime limit = now().minus(interval);
-        List<Map<String, Object>> due = jdbc.queryForList("SELECT id, data_request_id, expected_services, "
-                + "resend_count FROM privacy_executions WHERE status = ? AND "
-                + "COALESCE(last_sent_at, opened_at) <= ?", OPEN, limit);
+        List<Map<String, Object>> open = jdbc.queryForList("SELECT id, data_request_id, expected_services, "
+                + "resend_count, COALESCE(last_sent_at, opened_at) AS last_sent FROM privacy_executions "
+                + "WHERE status = ? AND type = 'ERASURE'", OPEN);
         int touched = 0;
-        for (Map<String, Object> row : due) {
+        for (Map<String, Object> row : open) {
             UUID executionId = UUID.fromString((String) row.get("id"));
             List<String> silent = silentServices(executionId, (String) row.get("expected_services"));
-            if (silent.isEmpty()) {
+            if (silent.isEmpty() || ((LocalDateTime) row.get("last_sent")).isAfter(now().minus(
+                    intervalFor(silent, interval)))) {
                 continue;
             }
             touched++;
@@ -308,6 +308,59 @@ public class PrivacyExecutionService {
             }
         }
         return touched;
+    }
+
+    /**
+     * The shortest of the global interval and the response timeout of the silent services.
+     *
+     * @param silent services that did not answer
+     * @param global the global interval
+     * @return the interval to wait before sending the order again
+     */
+    private Duration intervalFor(List<String> silent, Duration global) {
+        Duration shortest = global;
+        for (String service : silent) {
+            List<Integer> hours = jdbc.queryForList("SELECT response_timeout_hours FROM privacy_expected_services "
+                    + "WHERE service = ?", Integer.class, service);
+            if (!hours.isEmpty() && Duration.ofHours(hours.get(0)).compareTo(shortest) < 0) {
+                shortest = Duration.ofHours(hours.get(0));
+            }
+        }
+        return shortest;
+    }
+
+    /**
+     * Sends the order again right now, on the administrator's request. A stopped execution (ATTENTION with
+     * timed-out services) is reopened so those services can answer.
+     *
+     * @param executionId an ERASURE execution waiting for services
+     * @return whether it was resent
+     */
+    public boolean resend(UUID executionId) {
+        Map<String, Object> row = execution(executionId);
+        String status = (String) row.get("status");
+        if (!"ERASURE".equals(row.get("type")) || (!OPEN.equals(status) && !ATTENTION.equals(status))) {
+            return false;
+        }
+        transaction.executeWithoutResult(tx -> {
+            jdbc.update("DELETE FROM privacy_execution_responses WHERE execution_id = ? AND status = 'TIMED_OUT'",
+                    executionId.toString());
+            jdbc.update("UPDATE privacy_executions SET status = ?, resend_count = 0, last_sent_at = ? WHERE id = ?",
+                    OPEN, now(), executionId.toString());
+            requests.find(UUID.fromString((String) row.get("data_request_id")))
+                    .ifPresent(request -> publishRequested(request, executionId));
+        });
+        return true;
+    }
+
+    /**
+     * Looks at an execution again, after an administrator justified an answer.
+     *
+     * @param executionId the execution
+     * @param actorId     who justified it
+     */
+    public void reevaluate(UUID executionId, UUID actorId) {
+        close(executionId, actorId);
     }
 
     private List<String> silentServices(UUID executionId, String expected) {
@@ -407,7 +460,10 @@ public class PrivacyExecutionService {
             });
             return;
         }
-        if (!answers.values().stream().allMatch(DONE::contains)) {
+        List<String> justified = jdbc.queryForList("SELECT service FROM execution_response_justifications "
+                + "WHERE execution_id = ? AND phase = ?", String.class, executionId.toString(), EXECUTION_PHASE);
+        if (!answers.entrySet().stream().allMatch(e -> DONE.contains(e.getValue())
+                || justified.contains(e.getKey()))) {
             transaction.executeWithoutResult(tx -> {
                 setStatus(executionId, ATTENTION, false);
                 tasks.issue(DataRequestService.chainScope(request), "EXECUTION_ATTENTION", request.id(),
@@ -430,7 +486,7 @@ public class PrivacyExecutionService {
         local.sealAndPseudonymize(request.userId(), request.id(), executionId, actorId);
         transaction.executeWithoutResult(tx -> {
             DataRequest confirmed = requests.find(request.id()).orElseThrow();
-            lifecycle.advance(confirmed, DataRequestAction.INFORM, actorId, "INFORMED");
+            lifecycle.informUnlessOfficial(confirmed, actorId, "INFORMED");
             setStatus(executionId, COMPLETED, true);
             tasks.closeFor(request.id(), actorId, DataRequestService.chainScope(request));
             audit.action(DataRequestService.chainScope(request), "EXECUTION_COMPLETED", actorId,

@@ -45,7 +45,7 @@ public class DataRequestViews {
                 request.warningAt(), request.overdue(),
                 request.decision() == null ? null : request.decision().name(),
                 request.decisionNorm(), request.scopeDataKeys(), request.createdAt(),
-                withTimeline ? timeline(request.id()) : List.of());
+                withTimeline ? timeline(request.id()) : List.of(), false);
     }
 
     /**

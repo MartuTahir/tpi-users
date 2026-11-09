@@ -10,7 +10,7 @@ legal advice; the legal reasoning lives in tpi-legal. "Pending integration" mark
 | Art. 14 / 16 deadlines | 10 calendar days (access), 5 business days (others) from the declared reception; overdue is a flag, never closes the request | `DeadlineCalculatorTest`, `DataRequestStateMachineTest` |
 | Art. 16.1 rectification, update | Items stored encrypted, values never in events, services fetch by request id | `RectificationIT` |
 | Art. 16.6 blocking while under review | `users.data_under_review_at` set while a rectification is open | `RectificationIT` |
-| Art. 16.4 notice to assignees | Other services answer for their own data; the external-recipient notice task is not built yet (see gaps) | pending |
+| Art. 16.4 notice to assignees | Approving an erasure or a rectification opens an `EXTERNAL_RECIPIENT_NOTICE` task; the administrator registers that the recipients were told (`external-recipients-notified`); other services answer for their own data | `RequestOperationsIT` |
 | Art. 16.5 / 16.7 erasure with legal block | Category A deleted at once, B dissociated then purged, C sealed until its term, D anonymized; holds block erasure | `UsersLocalErasureIT`, `RetentionHoldIT` |
 | Art. 4 data quality, retention limits | Retention templates per institution with platform floors; sweep purges what passed its term | `RetentionTemplateIT`, `RetentionSweepIT` |
 | Art. 9 security | Strong confirmation (password + second factor) on every action; TOTP for resolvers; AES-GCM for sealed identities and justifications; hash-chained audit and access logs; seal key required in prod | `PrivacyStrongConfirmationIT`, `PrivacyAuditTrailIT`, `ProdConfigurationGuardTest` |
@@ -29,7 +29,7 @@ legal advice; the legal reasoning lives in tpi-legal. "Pending integration" mark
 - Objections to functions that are not seeded, and RESTRICTION requests, are filed and resolved but cannot be
   executed yet.
 - Services other than users answer only once they are integrated; until then the person is told they are pending.
-- The `EXTERNAL_RECIPIENT_NOTICE` task (notice to external assignees within five business days) is not built yet.
+- The external-recipient task has no deadline of its own (it uses the request due date, not five business days).
 - `login_history` keeps its own 30-day rule outside this module.
 
 ## Deviations from the plan
@@ -44,7 +44,7 @@ legal advice; the legal reasoning lives in tpi-legal. "Pending integration" mark
 3. **Two approvers are always required**, stricter than the plan's "from 10 people or when category C is touched"
    (erasure always touches category C). The creator may be one of the two.
 4. **Objections to non-seeded functions and RESTRICTION cannot be executed yet** (they can be filed and resolved).
-5. **The external-recipient notice task is not built.**
+5. **The external-recipient notice task follows the request due date**, not its own five-business-day deadline.
 6. **The privacy.events listeners are tested by invoking them directly**, as the other listener tests of this
    service do; there is no broker test (the test context has none).
 7. **Platform sealed-identity reveal uses `platform.data-requests.execute`**, because the catalogue has no

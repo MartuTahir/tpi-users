@@ -2,11 +2,14 @@ package ar.edu.utn.frc.tup.p4.usersservice.privacy.automation;
 
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.audit.PrivacyAuditService;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.audit.PrivacyScope;
+import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.OperationsDtos.RestoreView;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.ledger.LedgerRehydrator;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.notifications.PrivacyEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.requests.PrivacyAdminService.Actor;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.security.PrivacyStrongConfirmation;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.security.PrivacyStrongConfirmation.Confirmation;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.UsersErrorCode;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -109,6 +112,31 @@ public class RestoreService {
             });
             throw e;
         }
+    }
+
+    /** @return the restores, newest first */
+    public java.util.List<RestoreView> list() {
+        return jdbc.query("SELECT * FROM privacy_restores ORDER BY started_at DESC LIMIT 100",
+                (rs, n) -> view(rs));
+    }
+
+    /**
+     * @param id a restore id
+     * @return the restore
+     */
+    public RestoreView get(UUID id) {
+        return jdbc.query("SELECT * FROM privacy_restores WHERE id = ?", (rs, n) -> view(rs), id.toString())
+                .stream().findFirst().orElseThrow(() -> ApiException.privacy(
+                        UsersErrorCode.USERS_DATA_REQUEST_NOT_FOUND, "Not found", "No such restore.",
+                        Map.of()));
+    }
+
+    private static RestoreView view(java.sql.ResultSet rs) throws java.sql.SQLException {
+        LocalDateTime finished = rs.getObject("finished_at", LocalDateTime.class);
+        int reapplied = rs.getInt("reapplied");
+        return new RestoreView(rs.getString("id"), rs.getString("status"), rs.getString("started_by"),
+                rs.getObject("started_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
+                finished == null ? null : finished.toInstant(ZoneOffset.UTC), rs.wasNull() ? null : reapplied);
     }
 
     private void publish(String type, UUID id, Integer reapplied) {
