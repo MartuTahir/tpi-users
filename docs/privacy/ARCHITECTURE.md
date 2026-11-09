@@ -23,10 +23,10 @@ are **not** access guards and privacy code must not use them as such.
 
 | Piece | Where |
 |---|---|
-| Hash-chained, append-only records (actions, sensitive reads, per-request timeline) | `V220`, `privacy.audit`; see [AUDIT.md](AUDIT.md) |
-| Encrypted justifications, data catalog, objectable functions, expected services | `V221` |
-| Privacy profiles, platform floors, versioned retention templates, business calendar | `V222`; see [RETENTION.md](RETENTION.md) |
-| Data requests, items, contacts, admin tasks, retired legajos (per organization), `users.anonymized_at` | `V223` |
+| Hash-chained, append-only records (actions, sensitive reads, per-request timeline) | `V223`, `privacy.audit`; see [AUDIT.md](AUDIT.md) |
+| Encrypted justifications, data catalog, objectable functions, expected services | `V224` |
+| Privacy profiles, platform floors, versioned retention templates, business calendar | `V225`; see [RETENTION.md](RETENTION.md) |
+| Data requests, items, contacts, admin tasks, retired legajos (per organization), `users.anonymized_at` | `V226` |
 | Personal-data inventory and its coverage test | `privacy.inventory`; see [DATA-INVENTORY.md](DATA-INVENTORY.md) |
 | Deadline calculation and the request state machine | `privacy.calendar`, `privacy.requests` |
 | Term validation against floors | `privacy.retention.RetentionFloorPolicy` |
@@ -64,15 +64,15 @@ templates, calendar and profiles are per scope.
 
 | Piece | Where |
 |---|---|
-| Orchestrator: executions, per-service answers, closer, resend and timeout, re-issue after a hold | `privacy.execution` (`V225`) |
+| Orchestrator: executions, per-service answers, closer, resend and timeout, re-issue after a hold | `privacy.execution` (`V228`) |
 | Local erasure by category from the plan `privacy/users-erasure-plan.txt`, identity sealing, retired legajos | `privacy.execution.local` |
 | Reveal of sealed identities | `privacy.execution.SealedIdentityService` |
-| Holds and the hold requests of other services | `privacy.holds` (`V226`) |
+| Holds and the hold requests of other services | `privacy.holds` (`V229`) |
 | Objections and the AI transfer consent | `privacy.objections` |
-| Access export (ZIP) and its object store port | `privacy.export`, `privacy.storage` (`V227`) |
+| Access export (ZIP) and its object store port | `privacy.export`, `privacy.storage` (`V230`) |
 | Rectification with encrypted items | `privacy.rectification` |
-| Erasure ledger replica and rehydration | `privacy.ledger` (`V228`) |
-| Sweep, restore, chain truncation, batches, inactivity, template rollouts | `privacy.automation` (`V229`-`V231`) |
+| Erasure ledger replica and rehydration | `privacy.ledger` (`V231`) |
+| Sweep, restore, chain truncation, batches, inactivity, template rollouts | `privacy.automation` (`V232`-`V234`) |
 | Readers of `privacy.events` (the only classes that know spring-kafka) | `privacyevents` |
 
 Events and internal endpoints: [EVENTS.md](EVENTS.md). Expansion to other services:
