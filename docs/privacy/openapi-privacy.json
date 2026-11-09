@@ -1183,6 +1183,389 @@
         } ]
       }
     },
+    "/api/users/admin/privacy/retention-hold-requests" : {
+      "get" : {
+        "tags" : [ "Privacy: retention holds" ],
+        "summary" : "Hold requests from other services",
+        "operationId" : "requestsOrg",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/HoldRequestResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/admin/privacy/retention-hold-requests/{id}/accept" : {
+      "post" : {
+        "tags" : [ "Privacy: retention holds" ],
+        "summary" : "Accept a hold request: places the hold",
+        "operationId" : "acceptOrg",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ActionBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HoldRequestResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/admin/privacy/retention-hold-requests/{id}/reject" : {
+      "post" : {
+        "tags" : [ "Privacy: retention holds" ],
+        "summary" : "Reject a hold request",
+        "operationId" : "rejectOrg",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ActionBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HoldRequestResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/admin/privacy/retention-holds" : {
+      "get" : {
+        "tags" : [ "Privacy: retention holds" ],
+        "summary" : "Holds of the organization",
+        "operationId" : "listOrg",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/HoldResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      },
+      "post" : {
+        "tags" : [ "Privacy: retention holds" ],
+        "summary" : "Place a retention hold on a person of the organization",
+        "operationId" : "placeOrg",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/HoldBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HoldResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/admin/privacy/retention-holds/{id}/release" : {
+      "post" : {
+        "tags" : [ "Privacy: retention holds" ],
+        "summary" : "Release a hold; blocked executions are re-issued",
+        "operationId" : "releaseOrg",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ActionBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HoldResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
     "/api/users/admin/privacy/retention/template" : {
       "get" : {
         "tags" : [ "Privacy: organization admin" ],
@@ -1785,6 +2168,246 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/DataRequestResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/me/privacy/ai-consent" : {
+      "get" : {
+        "tags" : [ "Privacy: person" ],
+        "summary" : "My consent to send data to external AI providers",
+        "operationId" : "aiConsent",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AiConsentResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      },
+      "put" : {
+        "tags" : [ "Privacy: person" ],
+        "summary" : "Grant or revoke the AI transfer consent",
+        "operationId" : "changeAiConsent",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AiConsentBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AiConsentResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/me/privacy/objections/{function}" : {
+      "get" : {
+        "tags" : [ "Privacy: person" ],
+        "summary" : "State of my objection to a processing function",
+        "operationId" : "objection",
+        "parameters" : [ {
+          "name" : "function",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ObjectionResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      },
+      "put" : {
+        "tags" : [ "Privacy: person" ],
+        "summary" : "Object to a processing function, or lift the objection",
+        "operationId" : "changeObjection",
+        "parameters" : [ {
+          "name" : "function",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ObjectionBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ObjectionResponse"
                 }
               }
             }
@@ -3107,6 +3730,389 @@
         } ]
       }
     },
+    "/api/users/platform/privacy/retention-hold-requests" : {
+      "get" : {
+        "tags" : [ "Privacy: retention holds" ],
+        "summary" : "Hold requests about platform accounts",
+        "operationId" : "requestsPlatform",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/HoldRequestResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/platform/privacy/retention-hold-requests/{id}/accept" : {
+      "post" : {
+        "tags" : [ "Privacy: retention holds" ],
+        "summary" : "Accept a platform hold request: places the hold",
+        "operationId" : "acceptPlatform",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ActionBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HoldRequestResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/platform/privacy/retention-hold-requests/{id}/reject" : {
+      "post" : {
+        "tags" : [ "Privacy: retention holds" ],
+        "summary" : "Reject a platform hold request",
+        "operationId" : "rejectPlatform",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ActionBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HoldRequestResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/platform/privacy/retention-holds" : {
+      "get" : {
+        "tags" : [ "Privacy: retention holds" ],
+        "summary" : "Holds of the platform accounts",
+        "operationId" : "listPlatform",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/HoldResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      },
+      "post" : {
+        "tags" : [ "Privacy: retention holds" ],
+        "summary" : "Place a retention hold on a platform account",
+        "operationId" : "placePlatform",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/HoldBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HoldResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/platform/privacy/retention-holds/{id}/release" : {
+      "post" : {
+        "tags" : [ "Privacy: retention holds" ],
+        "summary" : "Release a platform hold; blocked executions are re-issued",
+        "operationId" : "releasePlatform",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ActionBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HoldResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
     "/api/users/platform/privacy/retention/floors" : {
       "get" : {
         "tags" : [ "Privacy: platform" ],
@@ -3673,6 +4679,30 @@
           }
         }
       },
+      "AiConsentBody" : {
+        "type" : "object",
+        "properties" : {
+          "granted" : {
+            "type" : "boolean"
+          },
+          "confirmation" : {
+            "$ref" : "#/components/schemas/ConfirmationBody"
+          }
+        },
+        "required" : [ "confirmation", "granted" ]
+      },
+      "AiConsentResponse" : {
+        "type" : "object",
+        "properties" : {
+          "granted" : {
+            "type" : "boolean"
+          },
+          "updated_at" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
       "AuditEntryResponse" : {
         "type" : "object",
         "properties" : {
@@ -3989,6 +5019,101 @@
         },
         "required" : [ "confirmation", "floors" ]
       },
+      "HoldBody" : {
+        "type" : "object",
+        "properties" : {
+          "user_id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "reason_code" : {
+            "type" : "string",
+            "maxLength" : 40,
+            "minLength" : 0
+          },
+          "justification" : {
+            "type" : "string",
+            "maxLength" : 2000,
+            "minLength" : 0
+          },
+          "confirmation" : {
+            "$ref" : "#/components/schemas/ConfirmationBody"
+          }
+        },
+        "required" : [ "confirmation", "justification", "reason_code", "user_id" ]
+      },
+      "HoldRequestResponse" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "service" : {
+            "type" : "string"
+          },
+          "user_id" : {
+            "type" : "string"
+          },
+          "reason_code" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "hold_id" : {
+            "type" : "string"
+          },
+          "requested_at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "expires_at" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "HoldResponse" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "user_id" : {
+            "type" : "string"
+          },
+          "reason_code" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "expected_services" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "acknowledged" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "placed_at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "activated_at" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "released_at" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
       "IdentityBlock" : {
         "type" : "object",
         "properties" : {
@@ -4051,6 +5176,33 @@
           }
         },
         "required" : [ "confirmation", "type", "user_id" ]
+      },
+      "ObjectionBody" : {
+        "type" : "object",
+        "properties" : {
+          "active" : {
+            "type" : "boolean"
+          },
+          "confirmation" : {
+            "$ref" : "#/components/schemas/ConfirmationBody"
+          }
+        },
+        "required" : [ "active", "confirmation" ]
+      },
+      "ObjectionResponse" : {
+        "type" : "object",
+        "properties" : {
+          "function_code" : {
+            "type" : "string"
+          },
+          "active" : {
+            "type" : "boolean"
+          },
+          "updated_at" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
       },
       "OverviewResponse" : {
         "type" : "object",
