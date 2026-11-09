@@ -115,7 +115,7 @@ public class DataBatchService {
                             PrivacyAuditService auditService, PrivacyEventPublisher publisher,
                             DataRequestService lifecycleService, PrivacyExecutionService executions,
                             PlatformTransactionManager transactions, Clock systemClock,
-                            @Value("${users.privacy.batches.quarantine-hours:72}") int quarantine,
+                            @Value("${users.privacy.batches.quarantine-hours:168}") int quarantine,
                             @Value("${users.privacy.batches.daily-limit:200}") int limit) {
         this.jdbc = jdbcTemplate;
         this.confirmation = strong;
@@ -329,6 +329,10 @@ public class DataBatchService {
         } catch (ApiException e) {
             status = "FAILED";
             detail = e.getCode().name();
+        } catch (RuntimeException e) {
+            // One person must not leave the whole batch stuck in EXECUTING.
+            status = "FAILED";
+            detail = "UNEXPECTED";
         }
         String finalStatus = status;
         String finalDetail = detail;

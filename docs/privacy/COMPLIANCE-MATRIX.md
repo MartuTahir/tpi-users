@@ -31,3 +31,21 @@ legal advice; the legal reasoning lives in tpi-legal. "Pending integration" mark
 - Services other than users answer only once they are integrated; until then the person is told they are pending.
 - The `EXTERNAL_RECIPIENT_NOTICE` task (notice to external assignees within five business days) is not built yet.
 - `login_history` keeps its own 30-day rule outside this module.
+
+## Deviations from the plan
+
+1. **Whole-institution batches are refused.** The plan (5.4, N-36) allows them with every active organization
+   administrator (at least two), a double quarantine, the institution name typed and a prior notice to the members.
+   Here a batch that covers every non-administrator of the organization is refused with
+   `USERS_DATA_BATCH_INVALID_STATE` (`reason = WHOLE_INSTITUTION`). Closing an institution is left to a later step.
+2. **Batch quarantine is 7 days by default** (`users.privacy.batches.quarantine-hours`, 168), the plan's value for
+   batches; the 3-day cap applies to a person's own erasure. It is configurable per deployment, not per retention
+   template yet.
+3. **Two approvers are always required**, stricter than the plan's "from 10 people or when category C is touched"
+   (erasure always touches category C). The creator may be one of the two.
+4. **Objections to non-seeded functions and RESTRICTION cannot be executed yet** (they can be filed and resolved).
+5. **The external-recipient notice task is not built.**
+6. **The privacy.events listeners are tested by invoking them directly**, as the other listener tests of this
+   service do; there is no broker test (the test context has none).
+7. **Platform sealed-identity reveal uses `platform.data-requests.execute`**, because the catalogue has no
+   `platform.sealed-identity.reveal`.
