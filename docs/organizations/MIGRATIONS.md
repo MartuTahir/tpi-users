@@ -28,7 +28,13 @@ before allocating each new version.
 | `V182` | Permissions front | Add Course attendance and Sandbox permissions to the factory packs |
 | `V220`–`V224` | Privacy (ARCO) | Hash-chained audit tables with triggers (V220), data catalog and expected services (V221), privacy profiles, retention floors and templates, business calendar (V222), data requests, tasks, retired legajos and the anonymization columns (V223), held events and privacy elevations (V224) |
 | `V225` | Privacy (ARCO) | Erasure orchestration: executions and per-service responses, sealed identities, hash-chained erasure ledger, retention holds and acks, objections, AI transfer consents, `purge_after` on login history and profile audit |
-| `V225` onward | Available | Check `origin/develop` and open PRs before allocating a version |
+| `V226` | Privacy (ARCO) | Retention hold requests raised by other services |
+| `V227` | Privacy (ARCO) | Access export: uploaded parts and the ZIPs (kept 7 days) |
+| `V228` | Privacy (ARCO) | Replication state of the erasure ledger to its bucket |
+| `V229` | Privacy (ARCO) | Restores from backup (who re-applied the ledger, when, how many) |
+| `V230` | Privacy (ARCO) | Erasure batches with members and approvals; inactivity warnings |
+| `V231` | Privacy (ARCO) | Retention template rollouts per service |
+| `V232` onward | Available | Check `origin/develop` and open PRs before allocating a version |
 
 Do not backfill an organization into existing rows. A `NULL organization_id`
 identifies a platform account; the initial `tup` organization is seeded by

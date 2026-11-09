@@ -60,11 +60,30 @@ transitions.
 Every privacy row carries a `scope_key`: the organization id, or `PLATFORM` for platform accounts. Chains,
 templates, calendar and profiles are per scope.
 
+## Execution, holds and automations
+
+| Piece | Where |
+|---|---|
+| Orchestrator: executions, per-service answers, closer, resend and timeout, re-issue after a hold | `privacy.execution` (`V225`) |
+| Local erasure by category from the plan `privacy/users-erasure-plan.txt`, identity sealing, retired legajos | `privacy.execution.local` |
+| Reveal of sealed identities | `privacy.execution.SealedIdentityService` |
+| Holds and the hold requests of other services | `privacy.holds` (`V226`) |
+| Objections and the AI transfer consent | `privacy.objections` |
+| Access export (ZIP) and its object store port | `privacy.export`, `privacy.storage` (`V227`) |
+| Rectification with encrypted items | `privacy.rectification` |
+| Erasure ledger replica and rehydration | `privacy.ledger` (`V228`) |
+| Sweep, restore, chain truncation, batches, inactivity, template rollouts | `privacy.automation` (`V229`-`V231`) |
+| Readers of `privacy.events` (the only classes that know spring-kafka) | `privacyevents` |
+
+Events and internal endpoints: [EVENTS.md](EVENTS.md). Expansion to other services:
+[EXPANSION-GUIDE.md](EXPANSION-GUIDE.md). Matrix by legal provision: [COMPLIANCE-MATRIX.md](COMPLIANCE-MATRIX.md).
+Restoring a backup: [../runbooks/privacy-restore.md](../runbooks/privacy-restore.md).
+
 ## Not implemented yet
 
-The orchestrator over `privacy.events`, execution, sealing, local erasure, holds, access export, rectification,
-objections, AI consent, sweeps and batches belong to the next PR. `IN_EXECUTION` and the states after it exist
-in the schema and the enums but no endpoint reaches them yet.
+Objections to functions that are not seeded and RESTRICTION requests cannot be executed (they can be filed and
+resolved); the notice task to external assignees is not built; batches and the sweep cover only organization
+accounts and the platform tables respectively.
 
 ## API contract
 
