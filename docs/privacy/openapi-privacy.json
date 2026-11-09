@@ -1484,7 +1484,7 @@
       "get" : {
         "tags" : [ "Privacy: my data" ],
         "summary" : "My requests",
-        "operationId" : "mine_2",
+        "operationId" : "mine_3",
         "parameters" : [ {
           "name" : "page",
           "in" : "query",
