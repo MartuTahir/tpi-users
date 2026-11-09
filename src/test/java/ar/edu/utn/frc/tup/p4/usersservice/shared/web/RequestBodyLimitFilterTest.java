@@ -292,4 +292,27 @@ class RequestBodyLimitFilterTest {
             }
         };
     }
+
+    @Test
+    void the_evidence_uploads_have_a_larger_limit_and_no_other_post_does() throws Exception {
+        RequestBodyLimitFilter withEvidence = new RequestBodyLimitFilter(MAX_BYTES, TERMS_MAX_BYTES, "/api/users",
+                writer, 2 * TERMS_MAX_BYTES);
+        byte[] payload = new byte[TERMS_MAX_BYTES + 1];
+        Arrays.fill(payload, (byte) 'e');
+
+        MockHttpServletRequest evidence = new MockHttpServletRequest("POST", "/api/users/me/data-requests/evidence");
+        evidence.setContent(payload);
+        MockHttpServletResponse accepted = new MockHttpServletResponse();
+        AtomicBoolean reached = new AtomicBoolean(false);
+        withEvidence.doFilter(evidence, accepted, (req, res) -> reached.set(true));
+
+        MockHttpServletRequest other = new MockHttpServletRequest("POST", "/api/users/me/data-requests");
+        other.setContent(payload);
+        MockHttpServletResponse refused = new MockHttpServletResponse();
+        withEvidence.doFilter(other, refused, (req, res) -> { });
+
+        assertThat(reached.get()).isTrue();
+        assertThat(accepted.getStatus()).isEqualTo(200);
+        assertThat(refused.getStatus()).isEqualTo(413);
+    }
 }

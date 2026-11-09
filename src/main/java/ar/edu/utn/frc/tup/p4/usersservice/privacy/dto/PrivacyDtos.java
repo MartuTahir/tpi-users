@@ -38,6 +38,9 @@ public final class PrivacyDtos {
     /** Maximum length of an evidence reference. */
     public static final int REF_LENGTH = 255;
 
+    /** Most evidence files one request may carry. */
+    public static final int MAX_EVIDENCE = 10;
+
     /** Longest response timeout of a service, in hours (30 days). */
     public static final int MAX_TIMEOUT_HOURS = 720;
 
@@ -89,6 +92,7 @@ public final class PrivacyDtos {
      * @param reason          why (required for erasure and objection)
      * @param responseChannel SCREEN (default), EMAIL or OFFICIAL_CHANNEL
      * @param items           values to correct (required for RECTIFICATION and UPDATE)
+     * @param evidenceIds     files uploaded before (POST /me/data-requests/evidence) to attach to the request
      * @param confirmation    password and second factor
      */
     public record CreateRequestBody(
@@ -98,6 +102,7 @@ public final class PrivacyDtos {
             @Size(max = LONG_TEXT) String reason,
             @JsonProperty("response_channel") String responseChannel,
             List<@Valid RectificationItemBody> items,
+            @JsonProperty("evidence_ids") @Size(max = MAX_EVIDENCE) List<java.util.UUID> evidenceIds,
             @NotNull @Valid ConfirmationBody confirmation) { }
 
     /**
@@ -127,6 +132,7 @@ public final class PrivacyDtos {
      * @param reason           why
      * @param responseChannel  SCREEN, EMAIL or OFFICIAL_CHANNEL
      * @param contact          contact left by the requester (kept encrypted)
+     * @param evidenceIds      files uploaded before (POST /staff/privacy/data-requests/evidence) to attach
      * @param confirmation     password and second factor of the staff member
      */
     public record IntakeBody(
@@ -138,6 +144,7 @@ public final class PrivacyDtos {
             @Size(max = LONG_TEXT) String reason,
             @JsonProperty("response_channel") String responseChannel,
             @Size(max = NORM) String contact,
+            @JsonProperty("evidence_ids") @Size(max = MAX_EVIDENCE) List<java.util.UUID> evidenceIds,
             @NotNull @Valid ConfirmationBody confirmation) { }
 
     /**

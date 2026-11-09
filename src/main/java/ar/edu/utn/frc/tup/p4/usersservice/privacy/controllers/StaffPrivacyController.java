@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.audit.PrivacyScope;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.DataRequestResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.IntakeBody;
+import ar.edu.utn.frc.tup.p4.usersservice.privacy.evidence.EvidenceService;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.requests.DataRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.requests.DataRequestService;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.requests.DataRequestType;
@@ -30,7 +31,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * The department (professor, staff) logs a request a person made in writing.
@@ -55,14 +58,20 @@ public class StaffPrivacyController {
     /** Accounts. */
     private final UserRepository users;
 
+    /** Evidence files. */
+    private final EvidenceService evidence;
+
     /**
      * @param lifecycleService lifecycle
      * @param viewBuilder      response bodies
      * @param strong           double confirmation
      * @param userRepository   accounts
+     * @param evidenceService  evidence files
      */
     public StaffPrivacyController(DataRequestService lifecycleService, DataRequestViews viewBuilder,
-                                  PrivacyStrongConfirmation strong, UserRepository userRepository) {
+                                  PrivacyStrongConfirmation strong, UserRepository userRepository,
+                                  EvidenceService evidenceService) {
+        this.evidence = evidenceService;
         this.lifecycle = lifecycleService;
         this.views = viewBuilder;
         this.confirmation = strong;
@@ -102,6 +111,8 @@ public class StaffPrivacyController {
         if (type == null) {
             throw ApiException.validation("type is required");
         }
+        List<UUID> evidenceIds = EvidenceService.idsOf(body.evidenceIds(), null);
+        evidence.requireUsable(evidenceIds, body.userId());
         confirmation.require(principal.id(), PrivacyScope.key(principal.organizationId()),
                 PrivacyCallers.confirmation(body.confirmation()), null);
         DataRequest created = lifecycle.create(new DataRequestService.Create(body.userId(),
@@ -113,6 +124,7 @@ public class StaffPrivacyController {
                 PrivacyCallers.locale(language),
                 type == DataRequestType.ACCESS ? null : PrivacyCallers.joinKeys(body.scopeDataKeys()),
                 body.reason(), body.contact()));
+        evidence.attach(evidenceIds, created);
         return views.of(created, true);
     }
 }

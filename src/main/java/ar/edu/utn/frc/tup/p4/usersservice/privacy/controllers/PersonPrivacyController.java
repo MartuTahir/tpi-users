@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.OverviewRespon
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.ProfileResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.TemplateResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.requests.DataRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.privacy.evidence.EvidenceService;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.rectification.RectificationService;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.requests.DataRequestRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.requests.DataRequestService;
@@ -87,6 +88,9 @@ public class PersonPrivacyController {
     /** Privacy profile. */
     private final PrivacyProfileService profiles;
 
+    /** Evidence files. */
+    private final EvidenceService evidence;
+
     /** Rectification items. */
     private final RectificationService rectifications;
 
@@ -99,6 +103,7 @@ public class PersonPrivacyController {
      * @param templateService  retention terms
      * @param profileService   privacy profile
      * @param rectificationService rectification items
+     * @param evidenceService evidence files
      */
     public PersonPrivacyController(DataRequestService lifecycleService,
                                    DataRequestAccessGuard accessGuard, DataRequestViews viewBuilder,
@@ -106,7 +111,8 @@ public class PersonPrivacyController {
                                    PrivacyStrongConfirmation strong,
                                    RetentionTemplateService templateService,
                                    PrivacyProfileService profileService,
-                                   RectificationService rectificationService) {
+                                   RectificationService rectificationService, EvidenceService evidenceService) {
+        this.evidence = evidenceService;
         this.lifecycle = lifecycleService;
         this.guard = accessGuard;
         this.views = viewBuilder;
@@ -147,6 +153,8 @@ public class PersonPrivacyController {
         if (needsReason && (body.reason() == null || body.reason().isBlank())) {
             throw ApiException.validation("A reason is required for this type of request.");
         }
+        List<UUID> evidenceIds = EvidenceService.idsOf(body.evidenceIds(), body.items());
+        evidence.requireUsable(evidenceIds, principal.id());
         confirmation.require(principal.id(), PrivacyScope.key(principal.organizationId()),
                 PrivacyCallers.confirmation(body.confirmation()), null);
         DataRequest created = lifecycle.create(new DataRequestService.Create(principal.id(),
@@ -160,6 +168,7 @@ public class PersonPrivacyController {
         if (isRectification) {
             rectifications.record(created, body.items());
         }
+        evidence.attach(evidenceIds, created);
         return views.of(created, true);
     }
 

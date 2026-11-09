@@ -35,7 +35,8 @@ before allocating each new version.
 | `V233` | Privacy (ARCO) | Erasure batches with members and approvals; inactivity warnings |
 | `V234` | Privacy (ARCO) | Retention template rollouts per service |
 | `V235` | Privacy (ARCO) | Flows and response timeout of the expected services; justifications of service answers; follow-up steps of a request |
-| `V236` onward | Available | Check `origin/develop` and open PRs before allocating a version |
+| `V236` | Privacy (ARCO) | Evidence files of data-rights requests |
+| `V237` onward | Available | Check `origin/develop` and open PRs before allocating a version |
 
 Do not backfill an organization into existing rows. A `NULL organization_id`
 identifies a platform account; the initial `tup` organization is seeded by

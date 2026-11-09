@@ -39,6 +39,12 @@ public class RequestBodyLimitFilter extends OncePerRequestFilter {
     /** Exact path of the terms-version collection. */
     private final String termsVersionsPath;
 
+    /** Maximum body size in bytes of an evidence upload. */
+    private final long evidenceMaxBodyBytes;
+
+    /** Exact paths of the evidence uploads. */
+    private final java.util.Set<String> evidencePaths;
+
     /** Writes the 413 problem body. */
     private final ProblemJsonWriter problemWriter;
 
@@ -47,16 +53,36 @@ public class RequestBodyLimitFilter extends OncePerRequestFilter {
      * @param configuredTermsVersionMaxBodyBytes maximum terms-version body size
      * @param privatePath prefix of the private API
      * @param writer writes the problem body of the rejection
+     * @param configuredEvidenceMaxBodyBytes maximum body size of an evidence upload
      */
+    @org.springframework.beans.factory.annotation.Autowired
     public RequestBodyLimitFilter(
             @Value("${app.http.max-body-bytes:262144}") long configuredMaxBodyBytes,
             @Value("${app.http.terms-version-max-body-bytes:1048576}") long configuredTermsVersionMaxBodyBytes,
             @Value("${app.api.private-path}") String privatePath,
-            ProblemJsonWriter writer) {
+            ProblemJsonWriter writer,
+            @Value("${app.http.evidence-max-body-bytes:6291456}") long configuredEvidenceMaxBodyBytes) {
         this.maxBodyBytes = configuredMaxBodyBytes;
         this.termsVersionMaxBodyBytes = configuredTermsVersionMaxBodyBytes;
         this.termsVersionsPath = privatePath + "/admin/legal/terms-versions";
+        this.evidenceMaxBodyBytes = configuredEvidenceMaxBodyBytes;
+        this.evidencePaths = java.util.Set.of(privatePath + "/me/data-requests/evidence",
+                privatePath + "/staff/privacy/data-requests/evidence");
         this.problemWriter = writer;
+    }
+
+    /**
+     * Same as the full constructor, with the default limit for evidence uploads.
+     *
+     * @param configuredMaxBodyBytes maximum allowed request body size in bytes
+     * @param configuredTermsVersionMaxBodyBytes maximum terms-version body size
+     * @param privatePath prefix of the private API
+     * @param writer writes the problem body of the rejection
+     */
+    public RequestBodyLimitFilter(long configuredMaxBodyBytes, long configuredTermsVersionMaxBodyBytes,
+                                  String privatePath, ProblemJsonWriter writer) {
+        this(configuredMaxBodyBytes, configuredTermsVersionMaxBodyBytes, privatePath, writer,
+                configuredMaxBodyBytes);
     }
 
     /**
@@ -100,6 +126,9 @@ public class RequestBodyLimitFilter extends OncePerRequestFilter {
         String path = req.getRequestURI();
         boolean createsDraft = "POST".equals(req.getMethod()) && termsVersionsPath.equals(path);
         boolean editsDraft = "PATCH".equals(req.getMethod()) && isSingleTermsVersion(path);
+        if ("POST".equals(req.getMethod()) && evidencePaths.contains(path)) {
+            return evidenceMaxBodyBytes;
+        }
         return createsDraft || editsDraft ? termsVersionMaxBodyBytes : maxBodyBytes;
     }
 

@@ -113,6 +113,12 @@ public final class ErrorTypes {
     public static final URI PRIVACY_SCOPE_MISMATCH = URI.create(BASE + "privacy-scope-mismatch");
     /** Sealed identity missing, out of scope or past its retention term. */
     public static final URI SEALED_IDENTITY_UNAVAILABLE = URI.create(BASE + "sealed-identity-unavailable");
+    /** The evidence file is not a PDF, JPEG or PNG. */
+    public static final URI EVIDENCE_TYPE_NOT_ALLOWED = URI.create(BASE + "evidence-type-not-allowed");
+    /** The evidence file is larger than the limit. */
+    public static final URI EVIDENCE_TOO_LARGE = URI.create(BASE + "evidence-too-large");
+    /** The evidence does not exist for the caller. */
+    public static final URI EVIDENCE_NOT_FOUND = URI.create(BASE + "evidence-not-found");
     /** The batch does not allow that action in its current state. */
     public static final URI DATA_BATCH_INVALID_STATE = URI.create(BASE + "data-batch-invalid-state");
     /** The organization reached its daily erasure limit. */

@@ -73,6 +73,7 @@ templates, calendar and profiles are per scope.
 | Rectification with encrypted items | `privacy.rectification` |
 | Erasure ledger replica and rehydration | `privacy.ledger` (`V231`) |
 | Sweep, restore, chain truncation, batches, inactivity, template rollouts | `privacy.automation` (`V232`-`V234`) |
+| Evidence files of a request (upload, attach, download with an elevation, sweep) | `privacy.evidence` (`V236`) |
 | Readers of `privacy.events` (the only classes that know spring-kafka) | `privacyevents` |
 | Inventory and dry run of a request, executions with their manual steps (resend, justify, external recipients, official-channel delivery), expected services | `privacy.operations` (`V235`) |
 

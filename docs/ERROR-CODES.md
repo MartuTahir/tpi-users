@@ -387,6 +387,9 @@ These nine codes appear **only** inside `errors[]` items, never as the top-level
 | `USERS_PRIVACY_CONFIRMATION_REQUIRED` | 403 | `privacy-confirmation-required` | — | The action needs the fresh password and second-factor code, and they were not sent. | Open the strong-confirmation dialog. |
 | `USERS_PRIVACY_SCOPE_MISMATCH` | 400 | `privacy-scope-mismatch` | — | The typed scope (request number, name) does not match. | Ask the person to type it again. |
 | `USERS_SEALED_IDENTITY_UNAVAILABLE` | 404 | `sealed-identity-unavailable` | — | There is no sealed identity for that account in the caller scope, or its retention term already ended (the identity is gone for good). | Show "not available"; do not distinguish the cases. |
+| `USERS_EVIDENCE_TYPE_NOT_ALLOWED` | 415 | `evidence-type-not-allowed` | `allowed` | The evidence file is not a PDF, JPEG or PNG (the content is checked, not the name). | Ask for another file. |
+| `USERS_EVIDENCE_TOO_LARGE` | 413 | `evidence-too-large` | `max_bytes` | The evidence file is larger than the limit (5 MB by default). | Ask for a smaller file. |
+| `USERS_EVIDENCE_NOT_FOUND` | 404 | `evidence-not-found` | none | The evidence id does not exist, is not the caller's, or was already used. | Upload the file again. |
 | `USERS_DATA_BATCH_INVALID_STATE` | 409 | `data-batch-invalid-state` | `reason` | The batch does not allow the action now (not approved, in quarantine, already decided, covers the whole institution). | Show the reason and refresh the batch. |
 | `USERS_DATA_BATCH_DAILY_LIMIT` | 409 | `data-batch-daily-limit` | `daily_limit` | The organization already reached the number of erasures it may run per day. | Run the batch tomorrow or split it. |
 | `USERS_PRIVACY_ELEVATION_REQUIRED` | 403 | `privacy-elevation-required` | — | A sensitive read needs an active privacy elevation (10 minutes by default). | Ask for password and code, then retry. |

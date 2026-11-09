@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.privacy.automation;
 
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.audit.PrivacyAuditService;
+import ar.edu.utn.frc.tup.p4.usersservice.privacy.evidence.EvidenceService;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.audit.PrivacyScope;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.notifications.PrivacyEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -30,6 +31,9 @@ public class RetentionSweepService {
     /** B tables with a purge date: table name. */
     private static final String[] PURGEABLE = {"login_history", "user_profile_details_audit"};
 
+    /** Evidence files. */
+    private final EvidenceService evidence;
+
     /** JDBC access. */
     private final JdbcTemplate jdbc;
 
@@ -51,10 +55,12 @@ public class RetentionSweepService {
      * @param publisher    events
      * @param transactions transaction manager
      * @param systemClock  clock
+     * @param evidenceService evidence files
      */
     public RetentionSweepService(JdbcTemplate jdbcTemplate, PrivacyAuditService auditService,
                                  PrivacyEventPublisher publisher, PlatformTransactionManager transactions,
-                                 Clock systemClock) {
+                                 Clock systemClock, EvidenceService evidenceService) {
+        this.evidence = evidenceService;
         this.jdbc = jdbcTemplate;
         this.audit = auditService;
         this.events = publisher;
@@ -84,6 +90,10 @@ public class RetentionSweepService {
             }
             String expiredIdentities = " FROM user_identity_sealed WHERE retain_until <= ? AND user_id NOT IN "
                     + "(SELECT user_id FROM retention_holds WHERE status IN ('PLACING', 'ACTIVE'))";
+            // The evidence of a request goes with the identity: both are category C.
+            counts.put("privacy_evidence", dryRun ? count("SELECT COUNT(*) FROM privacy_evidence WHERE owner_user_id IN "
+                    + "(SELECT user_id" + expiredIdentities + ")", now)
+                    : evidence.deleteOf(jdbc.queryForList("SELECT user_id" + expiredIdentities, String.class, now)));
             counts.put("user_identity_sealed", dryRun ? count("SELECT COUNT(*)" + expiredIdentities, now)
                     : delete("DELETE" + expiredIdentities, now));
         } catch (RuntimeException e) {

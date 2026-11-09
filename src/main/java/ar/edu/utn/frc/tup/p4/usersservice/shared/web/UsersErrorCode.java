@@ -270,6 +270,12 @@ public enum UsersErrorCode {
     USERS_PRIVACY_SCOPE_MISMATCH(ErrorTypes.PRIVACY_SCOPE_MISMATCH, HttpStatus.BAD_REQUEST),
     /** Privacy: the sealed identity does not exist for the caller or its term ended. */
     USERS_SEALED_IDENTITY_UNAVAILABLE(ErrorTypes.SEALED_IDENTITY_UNAVAILABLE, HttpStatus.NOT_FOUND),
+    /** Privacy: the evidence file is not a PDF, JPEG or PNG. */
+    USERS_EVIDENCE_TYPE_NOT_ALLOWED(ErrorTypes.EVIDENCE_TYPE_NOT_ALLOWED, HttpStatus.UNSUPPORTED_MEDIA_TYPE),
+    /** Privacy: the evidence file is larger than the limit. */
+    USERS_EVIDENCE_TOO_LARGE(ErrorTypes.EVIDENCE_TOO_LARGE, HttpStatus.PAYLOAD_TOO_LARGE),
+    /** Privacy: the evidence does not exist for the caller. */
+    USERS_EVIDENCE_NOT_FOUND(ErrorTypes.EVIDENCE_NOT_FOUND, HttpStatus.NOT_FOUND),
     /** Privacy: the batch does not allow that action in its current state. */
     USERS_DATA_BATCH_INVALID_STATE(ErrorTypes.DATA_BATCH_INVALID_STATE, HttpStatus.CONFLICT),
     /** Privacy: the organization reached its daily erasure limit. */
