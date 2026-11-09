@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.DataRequestRes
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.IdentityBlock;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.SummaryResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.execution.PrivacyExecutionService;
+import ar.edu.utn.frc.tup.p4.usersservice.privacy.export.AccessExportService;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.security.DataRequestAccessGuard;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.security.PrivacyStrongConfirmation;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.security.PrivacyStrongConfirmation.Confirmation;
@@ -79,6 +80,9 @@ public class PrivacyAdminService {
     /** Execution of approved requests. */
     private final PrivacyExecutionService execution;
 
+    /** Access export. */
+    private final AccessExportService exports;
+
     /**
      * @param repository      stored requests
      * @param lifecycleService lifecycle
@@ -88,11 +92,13 @@ public class PrivacyAdminService {
      * @param auditService    audit chains
      * @param viewBuilder     response bodies
      * @param executionService execution of approved requests
+     * @param exportService access export
      */
     public PrivacyAdminService(DataRequestRepository repository, DataRequestService lifecycleService,
                                DataRequestAccessGuard accessGuard, ResolverPolicy policy,
                                PrivacyStrongConfirmation strong, PrivacyAuditService auditService,
-                               DataRequestViews viewBuilder, PrivacyExecutionService executionService) {
+                               DataRequestViews viewBuilder, PrivacyExecutionService executionService,
+                               AccessExportService exportService) {
         this.requests = repository;
         this.lifecycle = lifecycleService;
         this.guard = accessGuard;
@@ -101,6 +107,7 @@ public class PrivacyAdminService {
         this.audit = auditService;
         this.views = viewBuilder;
         this.execution = executionService;
+        this.exports = exportService;
     }
 
     /**
@@ -244,8 +251,9 @@ public class PrivacyAdminService {
         }
         confirmation.requireResolverTotp(actor.id());
         confirmation.require(actor.id(), PrivacyScope.key(actor.organizationId()), confirmed,
-                request.number());
-        return execution.execute(request, actor.id());
+                request.type() == DataRequestType.ACCESS ? null : request.number());
+        return request.type() == DataRequestType.ACCESS ? exports.execute(request, actor.id())
+                : execution.execute(request, actor.id());
     }
     private DataRequest visible(Actor actor, UUID id) {
         return actor.platform() ? guard.forPlatform(actor.id(), id)

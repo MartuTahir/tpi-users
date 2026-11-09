@@ -41,6 +41,7 @@ import static org.mockito.Mockito.when;
  * state are the only doubles: the password is "good", the code "123456".
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@org.springframework.context.annotation.Import(InMemoryPrivacyStore.class)
 abstract class AbstractPrivacyIT extends AbstractIntegrationTest {
 
     /** The password every test caller "knows". */

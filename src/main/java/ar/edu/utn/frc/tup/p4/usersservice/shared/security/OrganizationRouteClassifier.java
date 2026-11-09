@@ -18,6 +18,7 @@ public final class OrganizationRouteClassifier {
             return OrganizationRouteClass.NON_SERVICE;
         }
         if ("/api/users/public/auth/token".equals(path)
+                || path.startsWith("/api/users/internal/privacy/")
                 || path.startsWith("/api/users/internal/authz/")
                 || "/api/users/internal/authz".equals(path)
                 || "/api/users/platform/permissions/catalogue".equals(path)
