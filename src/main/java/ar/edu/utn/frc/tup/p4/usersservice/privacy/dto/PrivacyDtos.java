@@ -582,6 +582,61 @@ public final class PrivacyDtos {
             @JsonProperty("updated_at") Instant updatedAt) { }
 
     /**
+     * Runs the retention sweep.
+     *
+     * @param dryRun       true (default) to count only
+     * @param confirmation password and second factor (typed scope SWEEP for a real run)
+     */
+    public record SweepBody(
+            @JsonProperty("dry_run") Boolean dryRun,
+            @NotNull @Valid ConfirmationBody confirmation) { }
+
+    /**
+     * What the sweep removed, or would remove.
+     *
+     * @param dryRun whether nothing was touched
+     * @param counts rows per table
+     */
+    public record SweepResponse(
+            @JsonProperty("dry_run") boolean dryRun,
+            java.util.Map<String, Integer> counts) { }
+
+    /**
+     * Re-applies the erasures remembered by the ledger after a restore.
+     *
+     * @param confirmation password, second factor and the typed word RESTORE
+     */
+    public record RestoreBody(@NotNull @Valid ConfirmationBody confirmation) { }
+
+    /**
+     * Result of a restore.
+     *
+     * @param reapplied people erased again
+     */
+    public record RestoreResponse(int reapplied) { }
+
+    /**
+     * Truncates the old entries of a privacy chain.
+     *
+     * @param table        AUDIT, ACCESS, REQUEST_LOG or LEDGER
+     * @param scopeKey     organization id or PLATFORM
+     * @param upToSeq      last sequence number to remove
+     * @param confirmation password, second factor and the typed chain key
+     */
+    public record TruncateBody(
+            @NotBlank String table,
+            @JsonProperty("scope_key") @NotBlank String scopeKey,
+            @JsonProperty("up_to_seq") @NotNull Long upToSeq,
+            @NotNull @Valid ConfirmationBody confirmation) { }
+
+    /**
+     * Result of a truncation.
+     *
+     * @param removed entries removed
+     */
+    public record TruncateResponse(int removed) { }
+
+    /**
      * A retention hold requested by another service.
      *
      * @param id          request id

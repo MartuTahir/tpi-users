@@ -153,6 +153,9 @@ public final class UsersPermissions {
     /** Edit platform retention terms, floors, calendar and profile (platform). */
     public static final String PLATFORM_RETENTION_WRITE = "platform.retention.write";
 
+    /** Re-apply the erasures of the ledger after a restore (platform). */
+    public static final String PLATFORM_PRIVACY_RESTORES_EXECUTE = "platform.privacy-restores.execute";
+
     /** Read the privacy audit of the platform (platform). */
     public static final String PLATFORM_PRIVACY_AUDIT_READ = "platform.privacy-audit.read";
 
