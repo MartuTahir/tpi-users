@@ -84,7 +84,7 @@ class OutboxIT extends AbstractIntegrationTest {
                         aggregateId.toString(), "S-123", "invite-1", "student@utn.edu.ar"),
                 new CohortInvitationsClassifiedPayload(aggregateId, aggregateId, List.of(
                         new CohortInvitationsClassifiedPayload.ClassifiedEntryPayload(
-                                aggregateId, "EXISTING", null, Instant.parse("2026-10-13T12:00:00Z")))),
+                                aggregateId, "EXISTING", null, Instant.parse("2026-10-13T12:00:00Z"), true))),
                 new CohortInvitationProgressPayload(
                         aggregateId, aggregateId, "REDEEMED", aggregateId, Instant.parse("2026-10-06T12:05:00Z")));
         List<String> types = List.of(
