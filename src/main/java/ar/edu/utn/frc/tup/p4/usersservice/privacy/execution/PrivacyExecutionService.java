@@ -182,6 +182,50 @@ public class PrivacyExecutionService {
     }
 
     /**
+     * @param userId a person
+     * @return the executions of that person stopped by a retention hold
+     */
+    public List<UUID> blockedExecutionsOf(UUID userId) {
+        return jdbc.queryForList("SELECT id FROM privacy_executions WHERE user_id = ? AND status = ?",
+                String.class, userId.toString(), BLOCKED_BY_HOLD).stream().map(UUID::fromString).toList();
+    }
+
+    /**
+     * Re-issues an execution that a hold stopped, with a new execution id,
+     * once the hold is released. The old execution is closed as SUPERSEDED.
+     *
+     * @param blockedId the BLOCKED_BY_HOLD execution
+     * @param actorId   who released the hold
+     * @return the request after the new execution
+     */
+    public DataRequest reopen(UUID blockedId, UUID actorId) {
+        UUID[] ids = new UUID[2];
+        transaction.executeWithoutResult(tx -> {
+            Map<String, Object> old = execution(blockedId);
+            if (!BLOCKED_BY_HOLD.equals(old.get("status"))) {
+                throw invalid((String) old.get("status"));
+            }
+            UUID id = UUID.randomUUID();
+            ids[0] = id;
+            ids[1] = UUID.fromString((String) old.get("data_request_id"));
+            jdbc.update("INSERT INTO privacy_executions (id, data_request_id, user_id, scope_key, type, status, "
+                    + "supersedes_id, expected_services, pending_integration, applied_terms, opened_by, "
+                    + "opened_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", id.toString(),
+                    old.get("data_request_id"), old.get("user_id"), old.get("scope_key"), old.get("type"),
+                    OPEN, blockedId.toString(), old.get("expected_services"), old.get("pending_integration"),
+                    old.get("applied_terms"), actorId.toString(), now());
+            setStatus(blockedId, "SUPERSEDED", true);
+            DataRequest request = requests.find(ids[1]).orElseThrow();
+            audit.action(DataRequestService.chainScope(request), "EXECUTION_REISSUED", actorId,
+                    request.userId(), request.number(), "supersedes=" + blockedId, null);
+            if (((String) old.get("expected_services")).contains(",")) {
+                publishRequested(request, id);
+            }
+        });
+        return run(ids[0], ids[1], actorId);
+    }
+
+    /**
      * Records the answer of a service and closes the execution when complete.
      * Idempotent per (execution, user, service, phase).
      *

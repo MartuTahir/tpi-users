@@ -117,6 +117,9 @@ public final class UsersPermissions {
     /** Reveal the sealed identity of an anonymized account. */
     public static final String SEALED_IDENTITY_REVEAL = "users.sealed-identity.reveal";
 
+    /** Place and release retention holds. */
+    public static final String RETENTION_HOLDS_WRITE = "users.retention-holds.write";
+
     /** File a data-rights request on behalf of another person. */
     public static final String DATA_REQUESTS_CREATE = "users.data-requests.create";
 

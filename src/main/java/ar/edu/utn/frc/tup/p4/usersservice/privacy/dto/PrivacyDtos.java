@@ -16,7 +16,8 @@ import java.util.List;
  * block that a privacy elevation unlocks.
  */
 // One documented record per body exceeds the CommentSize and GodClass limits.
-@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass", "PMD.ExcessivePublicCount"})
+@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass", "PMD.ExcessivePublicCount",
+        "PMD.AvoidDuplicateLiterals"})
 public final class PrivacyDtos {
 
     /** Wire name of the data keys a request is limited to. */
@@ -24,6 +25,9 @@ public final class PrivacyDtos {
 
     /** Longest free text (reasons, justifications, messages). */
     public static final int LONG_TEXT = 2000;
+
+    /** Maximum length of a reason or function code. */
+    public static final int CODE_LENGTH = 40;
 
     /** Longest legal basis. */
     public static final int NORM = 500;
@@ -470,4 +474,64 @@ public final class PrivacyDtos {
             ProfileResponse profile,
             @JsonProperty("aaip_notice") String aaipNotice,
             List<TermBody> terms) { }
+
+    /**
+     * Places a retention hold on a person.
+     *
+     * @param userId        the person
+     * @param reasonCode    why (LEGAL_PROCEEDING, INVESTIGATION, AUDIT...)
+     * @param justification free text, kept encrypted
+     * @param confirmation  password and second factor
+     */
+    public record HoldBody(
+            @JsonProperty("user_id") @NotNull java.util.UUID userId,
+            @JsonProperty("reason_code") @NotBlank @Size(max = CODE_LENGTH) String reasonCode,
+            @NotBlank @Size(max = LONG_TEXT) String justification,
+            @NotNull @Valid ConfirmationBody confirmation) { }
+
+    /**
+     * A retention hold.
+     *
+     * @param id               hold id
+     * @param userId           the person
+     * @param reasonCode       why
+     * @param status           PLACING, ACTIVE or RELEASED
+     * @param expectedServices services that must acknowledge it
+     * @param acknowledged     services that did
+     * @param placedAt         when it was placed
+     * @param activatedAt      when every service acknowledged, or null
+     * @param releasedAt       when it was released, or null
+     */
+    public record HoldResponse(
+            String id,
+            @JsonProperty("user_id") String userId,
+            @JsonProperty("reason_code") String reasonCode,
+            String status,
+            @JsonProperty("expected_services") List<String> expectedServices,
+            List<String> acknowledged,
+            @JsonProperty("placed_at") Instant placedAt,
+            @JsonProperty("activated_at") Instant activatedAt,
+            @JsonProperty("released_at") Instant releasedAt) { }
+
+    /**
+     * A retention hold requested by another service.
+     *
+     * @param id          request id
+     * @param service     who asked
+     * @param userId      the person
+     * @param reasonCode  why
+     * @param status      RECEIVED, ACCEPTED, REJECTED or EXPIRED
+     * @param holdId      the hold it produced, or null
+     * @param requestedAt when it arrived
+     * @param expiresAt   when it expires if nobody decides
+     */
+    public record HoldRequestResponse(
+            String id,
+            String service,
+            @JsonProperty("user_id") String userId,
+            @JsonProperty("reason_code") String reasonCode,
+            String status,
+            @JsonProperty("hold_id") String holdId,
+            @JsonProperty("requested_at") Instant requestedAt,
+            @JsonProperty("expires_at") Instant expiresAt) { }
 }

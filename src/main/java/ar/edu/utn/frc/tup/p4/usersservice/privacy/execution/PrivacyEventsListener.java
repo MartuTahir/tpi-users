@@ -124,7 +124,7 @@ public class PrivacyEventsListener {
      * @param producer the producer field of the envelope, or null
      * @return the short service name, or null
      */
-    private static String normalize(String producer) {
+    public static String normalize(String producer) {
         if (producer == null) {
             return null;
         }
@@ -135,7 +135,11 @@ public class PrivacyEventsListener {
         return name.endsWith("-service") ? name.substring(0, name.length() - "-service".length()) : name;
     }
 
-    private static PrivacyEventPoisonException poison(String reason) {
+    /**
+     * @param reason why the record is poison
+     * @return the exception that sends the record to the DLT
+     */
+    public static PrivacyEventPoisonException poison(String reason) {
         return new PrivacyEventPoisonException("privacy.events record rejected: " + reason);
     }
 }
