@@ -177,6 +177,29 @@ public class LocalPrivacyExecutor {
      * @return whether this call sealed the person (false: already sealed)
      */
     public boolean sealAndPseudonymize(UUID userId, UUID dataRequestId, UUID executionId, UUID actorId) {
+        return sealAndPseudonymize(userId, dataRequestId, executionId, actorId, true);
+    }
+
+    /**
+     * Applies again an erasure already recorded in the ledger (after a restore):
+     * erases A and B, seals and pseudonymizes, and does not write a second entry.
+     *
+     * @param userId        the person
+     * @param dataRequestId the request of the original erasure, or null
+     * @param executionId   the execution of the original erasure, or null
+     * @return whether the person was still there to erase
+     */
+    public boolean reapply(UUID userId, UUID dataRequestId, UUID executionId) {
+        if (jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE id = ? AND anonymized_at IS NULL",
+                Integer.class, userId.toString()) == 0) {
+            return false;
+        }
+        eraseAandB(userId);
+        return sealAndPseudonymize(userId, dataRequestId, executionId, null, false);
+    }
+
+    private boolean sealAndPseudonymize(UUID userId, UUID dataRequestId, UUID executionId, UUID actorId,
+                                        boolean writeLedger) {
         Boolean[] sealedNow = {false};
         transaction.executeWithoutResult(status -> {
             String scopeKey = scopeOf(userId);
@@ -197,7 +220,9 @@ public class LocalPrivacyExecutor {
             ledger.put("data_request_id", dataRequestId == null ? null : dataRequestId.toString());
             ledger.put("execution_id", executionId == null ? null : executionId.toString());
             ledger.put("categories", "ABC");
-            chains.append(ChainTable.LEDGER, scopeKey, ledger);
+            if (writeLedger) {
+                chains.append(ChainTable.LEDGER, scopeKey, ledger);
+            }
             sealedNow[0] = true;
         });
         if (sealedNow[0]) {
