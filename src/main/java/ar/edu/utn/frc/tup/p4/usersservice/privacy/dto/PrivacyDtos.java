@@ -479,13 +479,13 @@ public final class PrivacyDtos {
      * What a person sees in "my data and privacy".
      *
      * @param profile          legend data: responsible, address, contact, AAIP
-     * @param aaipNotice       text shown when the base is not registered, or null
+     * @param aaipStatus       REGISTERED or NOT_REGISTERED (the front writes the legend in the user language)
      * @param openRequests     how many requests are open
      * @param terms            retention terms the institution published
      */
     public record OverviewResponse(
             ProfileResponse profile,
-            @JsonProperty("aaip_notice") String aaipNotice,
+            @JsonProperty("aaip_status") String aaipStatus,
             @JsonProperty("open_requests") int openRequests,
             List<TermBody> terms) { }
 
@@ -515,13 +515,13 @@ public final class PrivacyDtos {
      *
      * @param organizationSlug the institution
      * @param profile          who is responsible and how to reach them
-     * @param aaipNotice       text when the base is not registered, or null
+     * @param aaipStatus       REGISTERED or NOT_REGISTERED (the front writes the legend in the user language)
      * @param terms            the terms in force
      */
     public record PublicTermsResponse(
             @JsonProperty("organization_slug") String organizationSlug,
             ProfileResponse profile,
-            @JsonProperty("aaip_notice") String aaipNotice,
+            @JsonProperty("aaip_status") String aaipStatus,
             List<TermBody> terms) { }
 
     /**

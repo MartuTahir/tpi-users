@@ -56,7 +56,7 @@ public enum EmailType {
     SECURITY_SESSION_CLOSED("EMAIL_REMOTE_LOGOUT"),
     /**
      * Step of a data-rights request, to the person. Vars: kind, number, type,
-     * status, locale, dueAt, norm (rejections), aaipNotice (rejections, expiry).
+     * status, locale, dueAt, norm, remedies (codes only, never prose).
      */
     PRIVACY_REQUEST_UPDATE("EMAIL_PRIVACY_REQUEST_UPDATE"),
     /** Task for admins, no identity. Vars: taskType, number, dueAt, locale. */

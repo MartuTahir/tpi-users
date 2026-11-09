@@ -270,11 +270,11 @@ public class AccessExportService {
 
     private byte[] pack(DataRequest request, List<Map<String, Object>> parts) {
         ProfileResponse profile = profiles.get(request.scopeKey());
-        String notice = profile == null ? null : PrivacyProfileService.aaipNotice(profile);
+        String registration = profile == null ? null : profile.aaipRegistration();
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         List<Map<String, Object>> manifest = new ArrayList<>();
         try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
-            byte[] coverPage = cover.render(request.locale(), notice, request.number())
+            byte[] coverPage = cover.render(request.locale(), registration, request.number())
                     .getBytes(StandardCharsets.UTF_8);
             add(zip, "README.txt", coverPage, manifest);
             for (Map<String, Object> part : parts) {

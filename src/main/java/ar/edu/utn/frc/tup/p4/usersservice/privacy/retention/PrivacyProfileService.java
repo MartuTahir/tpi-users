@@ -24,9 +24,11 @@ import java.util.UUID;
 @Service
 public class PrivacyProfileService {
 
-    /** Text shown while the AAIP registration is pending. */
-    public static final String AAIP_PENDING =
-            "Base no inscripta en el Registro de la AAIP (tramite pendiente)";
+    /** The registration with the AAIP is still pending. */
+    public static final String AAIP_NOT_REGISTERED = "NOT_REGISTERED";
+
+    /** The database is registered with the AAIP. */
+    public static final String AAIP_REGISTERED = "REGISTERED";
 
     /** Roles of the responsible party. */
     private static final Set<String> ROLES = Set.of("CONTROLLER", "PROCESSOR");
@@ -75,11 +77,11 @@ public class PrivacyProfileService {
 
     /**
      * @param profile a profile
-     * @return the AAIP legend: the registration, or the pending notice
+     * @return REGISTERED with an AAIP registration, NOT_REGISTERED while pending
      */
-    public static String aaipNotice(ProfileResponse profile) {
+    public static String aaipStatus(ProfileResponse profile) {
         return profile.aaipRegistration() == null || profile.aaipRegistration().isBlank()
-                ? AAIP_PENDING : null;
+                ? AAIP_NOT_REGISTERED : AAIP_REGISTERED;
     }
 
     /**

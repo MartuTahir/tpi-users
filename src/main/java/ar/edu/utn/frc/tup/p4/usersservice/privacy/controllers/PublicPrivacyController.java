@@ -57,7 +57,7 @@ public class PublicPrivacyController {
                 .orElseThrow(ApiException::accessDenied);
         String scope = organization.getId().toString();
         ProfileResponse profile = profiles.get(scope);
-        return new PublicTermsResponse(slug, profile, PrivacyProfileService.aaipNotice(profile),
+        return new PublicTermsResponse(slug, profile, PrivacyProfileService.aaipStatus(profile),
                 templates.current(scope).terms());
     }
 }

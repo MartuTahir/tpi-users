@@ -52,11 +52,11 @@ public class ExportCoverPage {
 
     /**
      * @param locale        es, en or pt
-     * @param aaipNotice    the registration text of the institution
+     * @param registration  the AAIP registration of the institution, or null while it is pending
      * @param requestNumber the request number
      * @return the cover page, plain text
      */
-    public String render(String locale, String aaipNotice, String requestNumber) {
+    public String render(String locale, String registration, String requestNumber) {
         String language = HEADINGS.containsKey(locale) ? locale : DEFAULT_LOCALE;
         List<String> headings = HEADINGS.get(language);
         String description = "description_" + language;
@@ -70,9 +70,21 @@ public class ExportCoverPage {
         for (int i = 0; i < columns.size(); i++) {
             text.append(headings.get(i + 1)).append("\n").append(lines(catalog, columns.get(i))).append('\n');
         }
-        text.append(headings.get(columns.size() + 1)).append("\n").append(aaipNotice == null ? "" : aaipNotice)
+        text.append(headings.get(columns.size() + 1)).append("\n").append(registrationLine(language, registration))
                 .append('\n');
         return text.toString();
+    }
+
+    private static String registrationLine(String language, String registration) {
+        boolean pending = registration == null || registration.isBlank();
+        return switch (language) {
+            case "en" -> pending ? "Database not registered with the AAIP (registration pending)"
+                    : "Database registered with the AAIP: " + registration;
+            case "pt" -> pending ? "Base n\u00e3o inscrita no Registro da AAIP (tr\u00e2mite pendente)"
+                    : "Base inscrita no Registro da AAIP: " + registration;
+            default -> pending ? "Base no inscripta en el Registro de la AAIP (tr\u00e1mite pendiente)"
+                    : "Base inscripta en el Registro de la AAIP: " + registration;
+        };
     }
 
     private static String lines(List<Map<String, Object>> catalog, String column) {

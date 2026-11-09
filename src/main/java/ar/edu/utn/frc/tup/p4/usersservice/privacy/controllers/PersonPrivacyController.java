@@ -232,7 +232,7 @@ public class PersonPrivacyController {
         ProfileResponse profile = profiles.get(scope);
         int open = (int) requests.ofUser(principal.id()).stream()
                 .filter(r -> !r.status().isTerminal()).count();
-        return new OverviewResponse(profile, PrivacyProfileService.aaipNotice(profile), open,
+        return new OverviewResponse(profile, PrivacyProfileService.aaipStatus(profile), open,
                 templates.current(scope).terms());
     }
 

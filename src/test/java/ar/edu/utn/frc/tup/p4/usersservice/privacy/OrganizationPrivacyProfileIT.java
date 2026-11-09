@@ -38,10 +38,10 @@ class OrganizationPrivacyProfileIT extends AbstractPrivacyIT {
                 withConfirmation(profile("RNBD-123")));
         Resp after = call("GET", "/api/users/me/privacy/overview", student, null);
 
-        assertThat(before.body().path("aaip_notice").asText()).contains("AAIP");
+        assertThat(before.body().path("aaip_status").asText()).isEqualTo("NOT_REGISTERED");
         assertThat(before.body().path("profile").path("legal_name").asText()).isEqualTo("prof-a");
         assertThat(saved.status()).isEqualTo(200);
-        assertThat(after.body().path("aaip_notice").isNull()).isTrue();
+        assertThat(after.body().path("aaip_status").asText()).isEqualTo("REGISTERED");
         assertThat(after.body().path("profile").path("aaip_registration").asText()).isEqualTo("RNBD-123");
         assertThat(after.body().path("profile").path("data_contact").asText()).isEqualTo("datos@utn.example");
     }

@@ -8298,7 +8298,7 @@
           "profile" : {
             "$ref" : "#/components/schemas/ProfileResponse"
           },
-          "aaip_notice" : {
+          "aaip_status" : {
             "type" : "string"
           },
           "open_requests" : {
@@ -8501,7 +8501,7 @@
           "profile" : {
             "$ref" : "#/components/schemas/ProfileResponse"
           },
-          "aaip_notice" : {
+          "aaip_status" : {
             "type" : "string"
           },
           "terms" : {

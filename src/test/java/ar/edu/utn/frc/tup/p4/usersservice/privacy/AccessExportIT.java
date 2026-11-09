@@ -152,4 +152,25 @@ class AccessExportIT extends AbstractPrivacyIT {
         assertThat(download(student, id).statusCode()).isEqualTo(404);
         assertThat(UUID.fromString(id)).isNotNull();
     }
+
+    @Test
+    void the_cover_page_is_accented_and_in_the_language_of_the_request() throws Exception {
+        Organization org = organization("export-d");
+        User student = person(org, Role.STUDENT);
+        User admin = person(org, Role.ADMIN);
+        String spanish = approvedAccess(student, admin);
+        execute(spanish, admin);
+        String es = unzip(download(student, spanish).body()).get("README.txt");
+
+        User other = person(org, Role.STUDENT);
+        String portuguese = approvedAccess(other, admin);
+        jdbc.update("UPDATE data_requests SET locale = 'pt' WHERE id = ?", portuguese);
+        execute(portuguese, admin);
+        String pt = unzip(download(other, portuguese).body()).get("README.txt");
+
+        assertThat(es).contains("Respuesta a tu derecho de acceso").contains("Quién los recibe")
+                .contains("De dónde los obtuvimos").contains("trámite pendiente");
+        assertThat(pt).contains("Resposta ao seu direito de acesso").contains("Você consta")
+                .contains("trâmite pendente").doesNotContain("Quién");
+    }
 }
