@@ -60,6 +60,9 @@ class GestorTheoreticalBankMigrationTest {
                 "pack.organization_id IS NULL",
                 "ON DUPLICATE KEY UPDATE");
         assertThat(migration).doesNotContain("organization_pack_override_items", "user_permission_grants");
+        // An explicit removal is recorded as a seen pair: the bump and the insert share the same missing-and-unseen set.
+        assertThat(migration).contains("LEFT JOIN permission_catalog_seen_codes AS seen", "AND seen.pack_key IS NULL",
+                "FROM users_batch_eligible_pack_items");
         assertThat(migration.indexOf("INSERT INTO account_access_versions"))
                 .isLessThan(migration.indexOf("INSERT IGNORE INTO permission_pack_items"));
     }

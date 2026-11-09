@@ -37,6 +37,7 @@ class GestorTheoreticalBankMigrationIT extends AbstractIntegrationTest {
             "theoretical-challenge.item.export", "theoretical-challenge.marketplace.read",
             "theoretical-challenge.marketplace.write");
     private static final String READ = "theoretical-challenge.item.read";
+    private static final String WRITE = "theoretical-challenge.item.write";
 
     @Autowired private FactoryPackSeeder seeder;
     @Autowired private InitialPackAssignment initial;
@@ -85,6 +86,51 @@ class GestorTheoreticalBankMigrationIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void aCodeAnAdministratorRemovedFromThePackStaysRemovedWhileTheOthersAreGranted() throws Exception {
+        seeder.seed();
+        UUID organization = organization();
+        UUID gestor = account(organization, Role.GESTOR);
+        initial.forRole(gestor, Role.GESTOR);
+
+        removeBankFromGestor();
+        markSeen(WRITE);
+        try {
+            long version = versions.current(gestor);
+
+            runMigration();
+
+            assertThat(holds(WRITE)).isFalse();
+            BANK.stream().filter(code -> !code.equals(WRITE)).forEach(code -> assertThat(holds(code)).as(code).isTrue());
+            Set<String> permissions = effective.snapshot(gestor).orElseThrow().permissions();
+            assertThat(permissions).doesNotContain(WRITE).contains(READ);
+            assertThat(versions.current(gestor)).isEqualTo(version + 1);
+        } finally {
+            addBankToGestor();
+        }
+    }
+
+    @Test
+    void whenEveryPairWasAlreadyConsideredNothingIsGrantedAndNoVersionMoves() throws Exception {
+        seeder.seed();
+        UUID organization = organization();
+        UUID gestor = account(organization, Role.GESTOR);
+        initial.forRole(gestor, Role.GESTOR);
+
+        removeBankFromGestor();
+        BANK.forEach(this::markSeen);
+        try {
+            long version = versions.current(gestor);
+
+            runMigration();
+
+            BANK.forEach(code -> assertThat(holds(code)).as(code).isFalse());
+            assertThat(versions.current(gestor)).isEqualTo(version);
+        } finally {
+            addBankToGestor();
+        }
+    }
+
+    @Test
     void anExplicitDenialAndACustomPackKeepTheirOwnSets() throws Exception {
         seeder.seed();
         UUID organization = organization();
@@ -114,16 +160,37 @@ class GestorTheoreticalBankMigrationIT extends AbstractIntegrationTest {
         return packs.findByKeyAndOrganizationIdIsNullAndDeletedAtIsNull("GESTOR").orElseThrow();
     }
 
+    // The state before V235 on a deployed database: the pack lacks the codes and nobody has considered the pairs.
     private void removeBankFromGestor() {
         String pack = gestorPack().getId().toString();
-        BANK.forEach(code -> jdbc.update(
-                "DELETE FROM permission_pack_items WHERE pack_id = ? AND permission_code = ?", pack, code));
+        BANK.forEach(code -> {
+            jdbc.update("DELETE FROM permission_pack_items WHERE pack_id = ? AND permission_code = ?", pack, code);
+            jdbc.update("DELETE FROM permission_catalog_seen_codes WHERE pack_key = 'GESTOR' AND permission_code = ?",
+                    code);
+        });
     }
 
+    // The state the seeder leaves: the pack holds the codes and every pair has been seen.
     private void addBankToGestor() {
         String pack = gestorPack().getId().toString();
-        BANK.forEach(code -> jdbc.update(
-                "INSERT IGNORE INTO permission_pack_items (pack_id, permission_code) VALUES (?, ?)", pack, code));
+        BANK.forEach(code -> {
+            jdbc.update("INSERT IGNORE INTO permission_pack_items (pack_id, permission_code) VALUES (?, ?)",
+                    pack, code);
+            markSeen(code);
+        });
+    }
+
+    // What BasePackAdministration.remove records when a platform administrator removes a code from the pack.
+    private void markSeen(String code) {
+        jdbc.update("INSERT IGNORE INTO permission_catalog_seen_codes (pack_key, permission_code, first_seen_at) "
+                + "VALUES ('GESTOR', ?, UTC_TIMESTAMP(6))", code);
+    }
+
+    private boolean holds(String code) {
+        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM permission_pack_items "
+                + "WHERE pack_id = ? AND permission_code = ?", Integer.class,
+                gestorPack().getId().toString(), code);
+        return count != null && count == 1;
     }
 
     private boolean holdsAny(UUID packId) {
