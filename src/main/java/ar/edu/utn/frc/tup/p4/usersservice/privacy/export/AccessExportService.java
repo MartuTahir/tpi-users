@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.privacy.export;
 
 import ar.edu.utn.frc.tup.p4.privacy.wire.PrivacyEventTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.audit.PrivacyAuditService;
+import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.ProfileResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.notifications.PrivacyEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.notifications.PrivacyNotifier;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.requests.DataRequest;
@@ -243,11 +244,14 @@ public class AccessExportService {
         store.put(bucket, key, zip, "application/zip");
         transaction.executeWithoutResult(tx -> {
             LocalDateTime now = now();
+            // Whoever closes the execution first packs the export; a concurrent last upload does nothing.
+            if (jdbc.update("UPDATE privacy_executions SET status = 'COMPLETED', closed_at = ? WHERE id = ? "
+                    + "AND status = 'OPEN'", now, executionId.toString()) == 0) {
+                return;
+            }
             jdbc.update("INSERT INTO privacy_exports (data_request_id, execution_id, object_key, sha256, "
                     + "size_bytes, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)", request.id().toString(),
                     executionId.toString(), key, sha256(zip), zip.length, now, now.plusDays(RETENTION_DAYS));
-            jdbc.update("UPDATE privacy_executions SET status = 'COMPLETED', closed_at = ? WHERE id = ?", now,
-                    executionId.toString());
             DataRequest confirmed = lifecycle.advance(request, DataRequestAction.CONFIRM_ALL, null,
                     "CONFIRMED_BY_ALL");
             Map<String, Object> extra = new HashMap<>();
@@ -265,8 +269,8 @@ public class AccessExportService {
     }
 
     private byte[] pack(DataRequest request, List<Map<String, Object>> parts) {
-        String notice = profiles.get(request.scopeKey()) == null ? null
-                : PrivacyProfileService.aaipNotice(profiles.get(request.scopeKey()));
+        ProfileResponse profile = profiles.get(request.scopeKey());
+        String notice = profile == null ? null : PrivacyProfileService.aaipNotice(profile);
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         List<Map<String, Object>> manifest = new ArrayList<>();
         try (ZipOutputStream zip = new ZipOutputStream(bytes)) {

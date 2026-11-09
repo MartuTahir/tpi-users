@@ -263,9 +263,12 @@ public class DataBatchService {
         confirmation.require(actor.id(), scope, confirmed, number);
         List<String> pending = transaction.execute(tx -> {
             Map<String, Object> batch = lock(batchId, scope);
-            requireStatus(batch, QUARANTINE);
-            if (((LocalDateTime) batch.get("quarantine_until")).isAfter(now())) {
-                throw invalid("IN_QUARANTINE");
+            // EXECUTING means an earlier run stopped half-way: it resumes with the people still PENDING.
+            if (!EXECUTING.equals(batch.get("status"))) {
+                requireStatus(batch, QUARANTINE);
+                if (((LocalDateTime) batch.get("quarantine_until")).isAfter(now())) {
+                    throw invalid("IN_QUARANTINE");
+                }
             }
             List<String> members = jdbc.queryForList("SELECT user_id FROM data_batch_members WHERE batch_id = ? "
                     + "AND status = 'PENDING'", String.class, batchId.toString());

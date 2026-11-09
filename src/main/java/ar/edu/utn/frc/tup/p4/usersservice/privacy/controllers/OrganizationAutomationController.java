@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.InactiveAccoun
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.InactivityBody;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.gates.SkipAccountGate;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -95,7 +96,7 @@ public class OrganizationAutomationController {
     @Operation(summary = "Create an erasure batch and preview it (never the whole institution)")
     public BatchResponse create(@AuthenticationPrincipal GatewayPrincipal principal,
                                 @Valid @RequestBody BatchBody body) {
-        return batches.create(PrivacyCallers.actor(principal), body.kind() == null ? "MANUAL" : body.kind(),
+        return batches.create(PrivacyCallers.actor(principal), requireManual(body.kind()),
                 body.userIds(), body.reason(), PrivacyCallers.confirmation(body.confirmation()));
     }
 
@@ -186,5 +187,18 @@ public class OrganizationAutomationController {
                                          @Valid @RequestBody ElevationBody body) {
         return inactivity.createBatch(PrivacyCallers.actor(principal),
                 PrivacyCallers.confirmation(body.confirmation()));
+    }
+
+    /**
+     * Only the inactivity flow may label a batch INACTIVITY.
+     *
+     * @param kind what the caller sent, or null
+     * @return MANUAL
+     */
+    private static String requireManual(String kind) {
+        if (kind != null && !"MANUAL".equals(kind)) {
+            throw ApiException.validation("kind must be MANUAL");
+        }
+        return "MANUAL";
     }
 }

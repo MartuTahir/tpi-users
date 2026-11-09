@@ -226,8 +226,12 @@ public class InactivityService {
         }
         BatchResponse batch = batches.create(actor, "INACTIVITY", users, "Inactive accounts after a delivered "
                 + "warning", confirmed);
-        transaction.executeWithoutResult(tx -> jdbc.update("UPDATE inactivity_warnings SET status = ? WHERE "
-                + "scope_key = ? AND status = ? AND delivery_status = ?", BATCHED, scope, EXPIRED, SENT));
+        transaction.executeWithoutResult(tx -> {
+            for (UUID user : users) {
+                jdbc.update("UPDATE inactivity_warnings SET status = ? WHERE scope_key = ? AND user_id = ? AND "
+                        + "status = ? AND delivery_status = ?", BATCHED, scope, user.toString(), EXPIRED, SENT);
+            }
+        });
         return batch;
     }
 

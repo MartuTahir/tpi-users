@@ -6589,7 +6589,8 @@
           "data_key" : {
             "type" : "string",
             "maxLength" : 80,
-            "minLength" : 0
+            "minLength" : 0,
+            "pattern" : "[a-z0-9_]+(\\.[a-z0-9_]+)+"
           },
           "field_name" : {
             "type" : "string",

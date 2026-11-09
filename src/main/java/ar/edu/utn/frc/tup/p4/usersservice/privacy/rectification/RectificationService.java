@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.usersservice.privacy.rectification;
 
 import ar.edu.utn.frc.tup.p4.privacy.wire.PrivacyEventTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.audit.PrivacyAuditService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserUpsertedPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.audit.PrivacyCrypto;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.RectificationItemBody;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.notifications.PrivacyEventPublisher;
@@ -58,6 +60,9 @@ public class RectificationService {
     /** Item status: applied. */
     private static final String APPLIED = "APPLIED";
 
+    /** Longest name a rectification may set. */
+    private static final int NAME_MAX = 100;
+
     /** JDBC access. */
     private final JdbcTemplate jdbc;
 
@@ -85,6 +90,12 @@ public class RectificationService {
     /** Transactions. */
     private final TransactionTemplate transaction;
 
+    /** Accounts. */
+    private final UserRepository users;
+
+    /** Directory event of an account. */
+    private final UserUpsertedPublisher upserted;
+
     /** Clock. */
     private final Clock clock;
 
@@ -99,12 +110,17 @@ public class RectificationService {
      * @param taskService      tasks
      * @param transactions     transaction manager
      * @param systemClock      clock
+     * @param userRepository   accounts
+     * @param upsertedPublisher publishes the directory copy of an account
      */
     public RectificationService(JdbcTemplate jdbcTemplate, PrivacyCrypto sealer,
                                 DataRequestService lifecycleService, DataRequestRepository repository,
                                 PrivacyEventPublisher publisher, PrivacyNotifier notifierBean,
                                 PrivacyAuditService auditService, PrivacyTaskService taskService,
-                                PlatformTransactionManager transactions, Clock systemClock) {
+                                PlatformTransactionManager transactions, Clock systemClock,
+                                UserRepository userRepository, UserUpsertedPublisher upsertedPublisher) {
+        this.users = userRepository;
+        this.upserted = upsertedPublisher;
         this.jdbc = jdbcTemplate;
         this.crypto = sealer;
         this.lifecycle = lifecycleService;
@@ -252,7 +268,7 @@ public class RectificationService {
         List<String> services = new ArrayList<>();
         for (String key : jdbc.queryForList("SELECT DISTINCT data_key FROM data_request_items WHERE "
                 + "data_request_id = ?", String.class, request.id().toString())) {
-            String service = key.substring(0, key.indexOf('.'));
+            String service = key.contains(".") ? key.substring(0, key.indexOf('.')) : key;
             if (!services.contains(service)) {
                 services.add(service);
             }
@@ -262,6 +278,7 @@ public class RectificationService {
 
     private void applyOwn(DataRequest request, UUID executionId) {
         transaction.executeWithoutResult(tx -> {
+            boolean changed = false;
             for (Map<String, Object> row : jdbc.queryForList("SELECT id, data_key, field_name, new_value_enc, "
                     + "nonce FROM data_request_items WHERE data_request_id = ? AND data_key LIKE 'users.%'",
                     request.id().toString())) {
@@ -270,11 +287,19 @@ public class RectificationService {
                 String status = "NOT_APPLICABLE";
                 if (allowed.contains(field)) {
                     String value = crypto.open((byte[]) row.get("new_value_enc"), (byte[]) row.get("nonce"));
-                    jdbc.update("UPDATE users SET " + field + " = ? WHERE id = ?", value,
-                            request.userId().toString());
-                    status = APPLIED;
+                    if (value.isBlank() || value.length() > NAME_MAX) {
+                        status = "REJECTED";
+                    } else {
+                        jdbc.update("UPDATE users SET " + field + " = ? WHERE id = ?", value.trim(),
+                                request.userId().toString());
+                        status = APPLIED;
+                        changed = true;
+                    }
                 }
                 jdbc.update("UPDATE data_request_items SET status = ? WHERE id = ?", status, row.get("id"));
+            }
+            if (changed) {
+                users.findById(request.userId()).ifPresent(upserted::publish);
             }
             audit.action(DataRequestService.chainScope(request), "RECTIFICATION_APPLIED", null, request.userId(),
                     request.number(), "execution=" + executionId, null);

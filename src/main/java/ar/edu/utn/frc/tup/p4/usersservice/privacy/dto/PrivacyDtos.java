@@ -107,7 +107,8 @@ public final class PrivacyDtos {
      * @param evidenceRef reference to the supporting evidence, or null
      */
     public record RectificationItemBody(
-            @JsonProperty("data_key") @NotBlank @Size(max = KEY_LENGTH) String dataKey,
+            @JsonProperty("data_key") @NotBlank @Size(max = KEY_LENGTH)
+            @jakarta.validation.constraints.Pattern(regexp = "[a-z0-9_]+(\\.[a-z0-9_]+)+") String dataKey,
             @JsonProperty("field_name") @NotBlank @Size(max = KEY_LENGTH) String fieldName,
             @JsonProperty("new_value") @NotBlank @Size(max = VALUE_LENGTH) String newValue,
             @JsonProperty("evidence_ref") @Size(max = REF_LENGTH) String evidenceRef) { }

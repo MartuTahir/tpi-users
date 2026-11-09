@@ -151,4 +151,31 @@ class RectificationIT extends AbstractPrivacyIT {
         assertThat(call("POST", "/api/users/me/data-requests", student, withConfirmation(body)).status())
                 .isEqualTo(400);
     }
+
+    @Test
+    void an_item_needs_a_data_key_with_a_service_and_a_name() {
+        Organization org = organization("rect-e");
+        User student = person(org, Role.STUDENT);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("type", "RECTIFICATION");
+        body.put("items", List.of(item("users", "first_names", "Nuevo")));
+
+        assertThat(call("POST", "/api/users/me/data-requests", student, withConfirmation(body)).status())
+                .isEqualTo(400);
+    }
+
+    @Test
+    void a_changed_name_is_announced_to_the_directory() {
+        Organization org = organization("rect-f");
+        User student = person(org, Role.STUDENT);
+        User admin = person(org, Role.ADMIN);
+        String id = file(student, List.of(item("users.identity", "last_names", "Apellido Nuevo")));
+        approve(id, admin);
+
+        execute(id, admin);
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outbox_events WHERE event_type = 'USER_UPSERTED' "
+                + "AND aggregate_id = ? AND payload LIKE '%Apellido Nuevo%'", Integer.class,
+                student.getId().toString())).isPositive();
+    }
 }

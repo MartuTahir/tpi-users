@@ -80,7 +80,9 @@ public class LedgerRehydrator {
             if (entry == null || exists(entry.path("id").asText())) {
                 continue;
             }
-            transaction.executeWithoutResult(tx -> restore(entry));
+            if (!slotTaken(entry)) {
+                transaction.executeWithoutResult(tx -> restore(entry));
+            }
             UUID userId = UUID.fromString(entry.path("user_id").asText());
             if (local.reapply(userId, uuid(entry, "data_request_id"), uuid(entry, "execution_id"))) {
                 reapplied++;
@@ -107,23 +109,37 @@ public class LedgerRehydrator {
                 entry.path("id").asText(), now());
     }
 
+    /**
+     * A different entry may already sit at that position (the database was used after the backup).
+     *
+     * @param entry the entry read from the bucket
+     * @return whether the position is taken
+     */
+    private boolean slotTaken(JsonNode entry) {
+        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM erasure_ledger WHERE chain_key = ? AND seq = ?",
+                Integer.class, entry.path("chain_key").asText(), entry.path("seq").asLong());
+        return count != null && count > 0;
+    }
+
     private boolean exists(String id) {
         Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM erasure_ledger WHERE id = ?", Integer.class, id);
         return count != null && count > 0;
     }
 
+    /**
+     * A storage failure propagates (the start is aborted); an unreadable document is skipped.
+     *
+     * @param key the object key
+     * @return the entry, or null when it is missing or unreadable
+     */
     private JsonNode read(String key) {
-        try {
-            return store.get(replicator.bucket(), key).map(bytes -> {
-                try {
-                    return mapper.readTree(bytes);
-                } catch (java.io.IOException e) {
-                    return null;
-                }
-            }).orElse(null);
-        } catch (RuntimeException e) {
-            return null;
-        }
+        return store.get(replicator.bucket(), key).map(bytes -> {
+            try {
+                return mapper.readTree(bytes);
+            } catch (java.io.IOException e) {
+                return null;
+            }
+        }).orElse(null);
     }
 
     private static String text(JsonNode node, String field) {
