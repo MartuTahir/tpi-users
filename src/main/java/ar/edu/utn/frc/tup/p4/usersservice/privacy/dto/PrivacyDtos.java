@@ -514,6 +514,48 @@ public final class PrivacyDtos {
             @JsonProperty("released_at") Instant releasedAt) { }
 
     /**
+     * Turns an objection on or off.
+     *
+     * @param active       true to object, false to lift the objection
+     * @param confirmation password and second factor
+     */
+    public record ObjectionBody(
+            @NotNull Boolean active,
+            @NotNull @Valid ConfirmationBody confirmation) { }
+
+    /**
+     * The state of an objection.
+     *
+     * @param functionCode the function
+     * @param active       whether the person objects
+     * @param updatedAt    last change, or null when never set
+     */
+    public record ObjectionResponse(
+            @JsonProperty("function_code") String functionCode,
+            boolean active,
+            @JsonProperty("updated_at") Instant updatedAt) { }
+
+    /**
+     * Grants or revokes the transfer of data to external AI providers.
+     *
+     * @param granted      true to allow it
+     * @param confirmation password and second factor
+     */
+    public record AiConsentBody(
+            @NotNull Boolean granted,
+            @NotNull @Valid ConfirmationBody confirmation) { }
+
+    /**
+     * The AI transfer consent. A person starts without having consented.
+     *
+     * @param granted   whether the transfer is allowed
+     * @param updatedAt last change, or null when never set
+     */
+    public record AiConsentResponse(
+            boolean granted,
+            @JsonProperty("updated_at") Instant updatedAt) { }
+
+    /**
      * A retention hold requested by another service.
      *
      * @param id          request id
