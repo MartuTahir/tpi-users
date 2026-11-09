@@ -1,7 +1,9 @@
-package ar.edu.utn.frc.tup.p4.usersservice.privacy.holds;
+package ar.edu.utn.frc.tup.p4.usersservice.privacyevents;
 
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos;
-import ar.edu.utn.frc.tup.p4.usersservice.privacy.execution.PrivacyEventsListener;
+import ar.edu.utn.frc.tup.p4.usersservice.privacy.execution.PrivacyProducers;
+import ar.edu.utn.frc.tup.p4.usersservice.privacy.holds.HoldRequestService;
+import ar.edu.utn.frc.tup.p4.usersservice.privacy.holds.RetentionHoldService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.KafkaEnvelope;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -62,11 +64,11 @@ public class PrivacyHoldEventsListener {
         if (!ACKNOWLEDGED.equals(type) && !REQUESTED.equals(type)) {
             return;
         }
-        String producer = PrivacyEventsListener.normalize(KafkaEnvelope.text(root.get(KafkaEnvelope.PRODUCER)));
+        String producer = PrivacyProducers.normalize(KafkaEnvelope.text(root.get(KafkaEnvelope.PRODUCER)));
         JsonNode payload = root.get(KafkaEnvelope.PAYLOAD);
         UUID eventId = KafkaEnvelope.uuid(KafkaEnvelope.text(root.get(KafkaEnvelope.EVENT_ID)));
         if (producer == null || payload == null || !payload.isObject() || eventId == null) {
-            throw PrivacyEventsListener.poison("envelope incomplete");
+            throw PrivacyProducers.poison("envelope incomplete");
         }
         if (ACKNOWLEDGED.equals(type)) {
             acknowledge(producer, payload);
@@ -74,7 +76,7 @@ public class PrivacyHoldEventsListener {
             UUID userId = KafkaEnvelope.uuid(KafkaEnvelope.text(payload.get("user_id")));
             String reason = KafkaEnvelope.text(payload.get("reason_code"));
             if (userId == null || reason == null || reason.isBlank() || reason.length() > PrivacyDtos.CODE_LENGTH) {
-                throw PrivacyEventsListener.poison("hold request incomplete");
+                throw PrivacyProducers.poison("hold request incomplete");
             }
             requests.receive(eventId, producer, userId, reason);
         }
@@ -84,12 +86,12 @@ public class PrivacyHoldEventsListener {
         UUID holdId = KafkaEnvelope.uuid(KafkaEnvelope.text(payload.get("hold_id")));
         String holdEvent = KafkaEnvelope.text(payload.get("hold_event"));
         if (holdId == null || !RetentionHoldService.PLACED_EVENT.equals(holdEvent)) {
-            throw PrivacyEventsListener.poison("hold acknowledgement incomplete");
+            throw PrivacyProducers.poison("hold acknowledgement incomplete");
         }
         var expected = holds.expectedServices(holdId)
-                .orElseThrow(() -> PrivacyEventsListener.poison("unknown hold"));
+                .orElseThrow(() -> PrivacyProducers.poison("unknown hold"));
         if (!expected.contains(producer) || "users".equals(producer)) {
-            throw PrivacyEventsListener.poison("producer is not an expected service");
+            throw PrivacyProducers.poison("producer is not an expected service");
         }
         holds.acknowledge(holdId, producer, holdEvent);
     }

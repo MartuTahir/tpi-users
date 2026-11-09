@@ -2,7 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.privacy.controllers;
 
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
-import ar.edu.utn.frc.tup.p4.usersservice.privacy.execution.PrivacyEventsListener;
+import ar.edu.utn.frc.tup.p4.usersservice.privacy.execution.PrivacyProducers;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.rectification.RectificationService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
@@ -56,7 +56,7 @@ public class RectificationInternalController {
     public ResponseEntity<List<Map<String, Object>>> items(@AuthenticationPrincipal GatewayPrincipal caller,
                                                            @PathVariable UUID requestId) {
         String who = caller == null || !caller.isService() ? null
-                : PrivacyEventsListener.normalize(caller.serviceId());
+                : PrivacyProducers.normalize(caller.serviceId());
         if (who == null || "users".equals(who)) {
             throw ApiException.routeNotFound();
         }

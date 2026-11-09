@@ -1,7 +1,8 @@
-package ar.edu.utn.frc.tup.p4.usersservice.privacy.execution;
+package ar.edu.utn.frc.tup.p4.usersservice.privacyevents;
 
+import ar.edu.utn.frc.tup.p4.usersservice.privacy.execution.PrivacyExecutionService;
+import ar.edu.utn.frc.tup.p4.usersservice.privacy.execution.PrivacyProducers;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.KafkaEnvelope;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.events.PrivacyEventPoisonException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -12,7 +13,6 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
@@ -79,22 +79,22 @@ public class PrivacyEventsListener {
         if (!ACKNOWLEDGED.equals(type) && !CONFIRMED.equals(type)) {
             return;
         }
-        String producer = normalize(KafkaEnvelope.text(root.get(KafkaEnvelope.PRODUCER)));
+        String producer = PrivacyProducers.normalize(KafkaEnvelope.text(root.get(KafkaEnvelope.PRODUCER)));
         JsonNode payload = root.get(KafkaEnvelope.PAYLOAD);
         if (payload == null || !payload.isObject()) {
-            throw poison("payload is not an object");
+            throw PrivacyProducers.poison("payload is not an object");
         }
         UUID executionId = KafkaEnvelope.uuid(KafkaEnvelope.text(payload.get("execution_id")));
         UUID eventId = KafkaEnvelope.uuid(KafkaEnvelope.text(root.get(KafkaEnvelope.EVENT_ID)));
         if (executionId == null || eventId == null) {
-            throw poison("execution_id or event_id missing");
+            throw PrivacyProducers.poison("execution_id or event_id missing");
         }
         List<String> expected = execution.expectedServices(executionId)
-                .orElseThrow(() -> poison("unknown execution"));
+                .orElseThrow(() -> PrivacyProducers.poison("unknown execution"));
         if (producer == null || !expected.contains(producer)
                 || execution.localService().equals(producer)) {
             LOG.error("PRIVACY_EVENT_PRODUCER_REJECTED eventId={} executionId={}", eventId, executionId);
-            throw poison("producer is not an expected service");
+            throw PrivacyProducers.poison("producer is not an expected service");
         }
         if (ACKNOWLEDGED.equals(type)) {
             execution.recordResponse(executionId, producer, ACK_PHASE, "ACKNOWLEDGED", null, eventId, null);
@@ -103,7 +103,7 @@ public class PrivacyEventsListener {
         String phase = KafkaEnvelope.text(payload.get("phase"));
         String status = KafkaEnvelope.text(payload.get("status"));
         if (!PHASES.contains(phase) || !STATUSES.contains(status)) {
-            throw poison("phase or status out of contract");
+            throw PrivacyProducers.poison("phase or status out of contract");
         }
         String counts = payload.hasNonNull("counts") ? payload.get("counts").toString() : null;
         execution.recordResponse(executionId, producer, phase, status, counts, eventId, null);
@@ -117,29 +117,4 @@ public class PrivacyEventsListener {
         }
     }
 
-    /**
-     * The producer of an envelope is the service name of the platform, with
-     * or without the repository prefix and suffix.
-     *
-     * @param producer the producer field of the envelope, or null
-     * @return the short service name, or null
-     */
-    public static String normalize(String producer) {
-        if (producer == null) {
-            return null;
-        }
-        String name = producer.toLowerCase(Locale.ROOT).trim();
-        if (name.startsWith("tpi-")) {
-            name = name.substring("tpi-".length());
-        }
-        return name.endsWith("-service") ? name.substring(0, name.length() - "-service".length()) : name;
-    }
-
-    /**
-     * @param reason why the record is poison
-     * @return the exception that sends the record to the DLT
-     */
-    public static PrivacyEventPoisonException poison(String reason) {
-        return new PrivacyEventPoisonException("privacy.events record rejected: " + reason);
-    }
 }

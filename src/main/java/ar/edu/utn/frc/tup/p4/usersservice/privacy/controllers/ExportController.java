@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.privacy.controllers;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.ElevationBody;
-import ar.edu.utn.frc.tup.p4.usersservice.privacy.execution.PrivacyEventsListener;
+import ar.edu.utn.frc.tup.p4.usersservice.privacy.execution.PrivacyProducers;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.export.AccessExportService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.gates.SkipAccountGate;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
@@ -94,9 +94,9 @@ public class ExportController {
                                            @PathVariable UUID execution, @PathVariable String service,
                                            @RequestBody byte[] part) {
         String who = caller == null || !caller.isService() ? null
-                : PrivacyEventsListener.normalize(caller.serviceId());
+                : PrivacyProducers.normalize(caller.serviceId());
         var expected = exports.expectedServices(execution);
-        if (who == null || !who.equals(PrivacyEventsListener.normalize(service)) || expected.isEmpty()
+        if (who == null || !who.equals(PrivacyProducers.normalize(service)) || expected.isEmpty()
                 || !expected.get().contains(who) || "users".equals(who)) {
             throw ApiException.routeNotFound();
         }

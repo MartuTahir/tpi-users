@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.privacy;
 
-import ar.edu.utn.frc.tup.p4.usersservice.privacy.execution.PrivacyEventsListener;
+import ar.edu.utn.frc.tup.p4.usersservice.privacyevents.PrivacyEventsListener;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.execution.PrivacyExecutionService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.PrivacyEventPoisonException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;

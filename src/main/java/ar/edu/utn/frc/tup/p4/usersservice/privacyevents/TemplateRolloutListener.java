@@ -1,6 +1,7 @@
-package ar.edu.utn.frc.tup.p4.usersservice.privacy.automation;
+package ar.edu.utn.frc.tup.p4.usersservice.privacyevents;
 
-import ar.edu.utn.frc.tup.p4.usersservice.privacy.execution.PrivacyEventsListener;
+import ar.edu.utn.frc.tup.p4.usersservice.privacy.execution.PrivacyProducers;
+import ar.edu.utn.frc.tup.p4.usersservice.privacy.automation.TemplateRolloutService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.KafkaEnvelope;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -50,14 +51,14 @@ public class TemplateRolloutListener {
         if (root == null || !APPLIED.equals(KafkaEnvelope.text(root.get(KafkaEnvelope.EVENT_TYPE)))) {
             return;
         }
-        String producer = PrivacyEventsListener.normalize(KafkaEnvelope.text(root.get(KafkaEnvelope.PRODUCER)));
+        String producer = PrivacyProducers.normalize(KafkaEnvelope.text(root.get(KafkaEnvelope.PRODUCER)));
         JsonNode payload = root.get(KafkaEnvelope.PAYLOAD);
         if (producer == null || payload == null || !payload.isObject() || !rollouts.isWaitedFor(producer)) {
-            throw PrivacyEventsListener.poison("producer is not an integrated service");
+            throw PrivacyProducers.poison("producer is not an integrated service");
         }
         UUID templateId = KafkaEnvelope.uuid(KafkaEnvelope.text(payload.get("template_id")));
         if (templateId == null) {
-            throw PrivacyEventsListener.poison("template_id missing");
+            throw PrivacyProducers.poison("template_id missing");
         }
         rollouts.recordApplied(templateId, producer);
     }

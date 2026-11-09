@@ -1,6 +1,7 @@
-package ar.edu.utn.frc.tup.p4.usersservice.privacy.rectification;
+package ar.edu.utn.frc.tup.p4.usersservice.privacyevents;
 
-import ar.edu.utn.frc.tup.p4.usersservice.privacy.execution.PrivacyEventsListener;
+import ar.edu.utn.frc.tup.p4.usersservice.privacy.execution.PrivacyProducers;
+import ar.edu.utn.frc.tup.p4.usersservice.privacy.rectification.RectificationService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.KafkaEnvelope;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -61,26 +62,26 @@ public class PrivacyRectificationListener {
         if (root == null || !RECTIFIED.equals(KafkaEnvelope.text(root.get(KafkaEnvelope.EVENT_TYPE)))) {
             return;
         }
-        String producer = PrivacyEventsListener.normalize(KafkaEnvelope.text(root.get(KafkaEnvelope.PRODUCER)));
+        String producer = PrivacyProducers.normalize(KafkaEnvelope.text(root.get(KafkaEnvelope.PRODUCER)));
         JsonNode payload = root.get(KafkaEnvelope.PAYLOAD);
         if (producer == null || payload == null || !payload.isObject()) {
-            throw PrivacyEventsListener.poison("envelope incomplete");
+            throw PrivacyProducers.poison("envelope incomplete");
         }
         UUID executionId = KafkaEnvelope.uuid(KafkaEnvelope.text(payload.get("execution_id")));
         String status = KafkaEnvelope.text(payload.get("status"));
         if (executionId == null || !STATUSES.contains(status)) {
-            throw PrivacyEventsListener.poison("execution or status out of contract");
+            throw PrivacyProducers.poison("execution or status out of contract");
         }
         List<String> expected = rectifications.expectedServices(executionId)
-                .orElseThrow(() -> PrivacyEventsListener.poison("unknown execution"));
+                .orElseThrow(() -> PrivacyProducers.poison("unknown execution"));
         if (!expected.contains(producer) || "users".equals(producer)) {
-            throw PrivacyEventsListener.poison("producer is not an expected service");
+            throw PrivacyProducers.poison("producer is not an expected service");
         }
         for (JsonNode item : payload.path("items")) {
             String itemStatus = KafkaEnvelope.text(item.get("status"));
             UUID itemId = KafkaEnvelope.uuid(KafkaEnvelope.text(item.get("item_id")));
             if (itemId == null || !ITEM_STATUSES.contains(itemStatus)) {
-                throw PrivacyEventsListener.poison("item out of contract");
+                throw PrivacyProducers.poison("item out of contract");
             }
             jdbc.update("UPDATE data_request_items i JOIN privacy_executions e ON e.data_request_id = "
                     + "i.data_request_id SET i.status = ? WHERE i.id = ? AND e.id = ? AND i.data_key LIKE ?",

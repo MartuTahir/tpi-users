@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.privacy;
 
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.holds.HoldRequestService;
-import ar.edu.utn.frc.tup.p4.usersservice.privacy.holds.PrivacyHoldEventsListener;
+import ar.edu.utn.frc.tup.p4.usersservice.privacyevents.PrivacyHoldEventsListener;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;

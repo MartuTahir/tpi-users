@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.privacy;
 
-import ar.edu.utn.frc.tup.p4.usersservice.privacy.automation.TemplateRolloutListener;
+import ar.edu.utn.frc.tup.p4.usersservice.privacyevents.TemplateRolloutListener;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.automation.TemplateRolloutService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.PrivacyEventPoisonException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
