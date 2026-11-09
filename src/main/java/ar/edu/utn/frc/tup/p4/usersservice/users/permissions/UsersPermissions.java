@@ -117,6 +117,9 @@ public final class UsersPermissions {
     /** Reveal the sealed identity of an anonymized account. */
     public static final String SEALED_IDENTITY_REVEAL = "users.sealed-identity.reveal";
 
+    /** Create, approve, cancel and execute erasure batches and inactivity warnings. */
+    public static final String DATA_BATCH_EXECUTE = "users.data-batch.execute";
+
     /** Place and release retention holds. */
     public static final String RETENTION_HOLDS_WRITE = "users.retention-holds.write";
 

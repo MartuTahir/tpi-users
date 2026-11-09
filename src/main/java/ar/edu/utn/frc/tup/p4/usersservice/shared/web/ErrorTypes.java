@@ -113,6 +113,10 @@ public final class ErrorTypes {
     public static final URI PRIVACY_SCOPE_MISMATCH = URI.create(BASE + "privacy-scope-mismatch");
     /** Sealed identity missing, out of scope or past its retention term. */
     public static final URI SEALED_IDENTITY_UNAVAILABLE = URI.create(BASE + "sealed-identity-unavailable");
+    /** The batch does not allow that action in its current state. */
+    public static final URI DATA_BATCH_INVALID_STATE = URI.create(BASE + "data-batch-invalid-state");
+    /** The organization reached its daily erasure limit. */
+    public static final URI DATA_BATCH_DAILY_LIMIT = URI.create(BASE + "data-batch-daily-limit");
     /** A sensitive read needs an active privacy elevation. */
     public static final URI PRIVACY_ELEVATION_REQUIRED = URI.create(BASE + "privacy-elevation-required");
     /** Resolvers must have an authenticator app (TOTP) enabled. */

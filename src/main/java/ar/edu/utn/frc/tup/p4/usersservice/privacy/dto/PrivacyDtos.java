@@ -38,6 +38,12 @@ public final class PrivacyDtos {
     /** Maximum length of an evidence reference. */
     public static final int REF_LENGTH = 255;
 
+    /** Most people in one erasure batch. */
+    public static final int BATCH_MAX = 500;
+
+    /** Fewest days without signing in that count as inactive. */
+    public static final int MIN_INACTIVITY_DAYS = 30;
+
     /** Longest legal basis. */
     public static final int NORM = 500;
 
@@ -635,6 +641,80 @@ public final class PrivacyDtos {
      * @param removed entries removed
      */
     public record TruncateResponse(int removed) { }
+
+    /**
+     * Creates an erasure batch.
+     *
+     * @param kind         MANUAL (default) or INACTIVITY
+     * @param userIds      the people
+     * @param reason       why (kept encrypted)
+     * @param confirmation password and second factor
+     */
+    public record BatchBody(
+            String kind,
+            @JsonProperty("user_ids") @NotNull @Size(min = 1, max = BATCH_MAX) List<java.util.UUID> userIds,
+            @NotBlank @Size(max = LONG_TEXT) String reason,
+            @NotNull @Valid ConfirmationBody confirmation) { }
+
+    /**
+     * A person of a batch.
+     *
+     * @param userId    the person
+     * @param status    PENDING, ERASED or FAILED
+     * @param requestId the erasure request opened for them, or null
+     * @param detail    error code when it failed, or null
+     * @param underHold whether a retention hold will block the erasure
+     */
+    public record BatchMemberResponse(
+            @JsonProperty("user_id") String userId,
+            String status,
+            @JsonProperty("request_id") String requestId,
+            String detail,
+            @JsonProperty("under_hold") boolean underHold) { }
+
+    /**
+     * An erasure batch.
+     *
+     * @param id                 batch id
+     * @param number             batch number (typed to execute it)
+     * @param kind               MANUAL or INACTIVITY
+     * @param status             PENDING_APPROVAL, QUARANTINE, EXECUTING, COMPLETED or CANCELLED
+     * @param approvals          approvals so far
+     * @param approvalsRequired  approvals needed
+     * @param members            the people
+     * @param quarantineUntil    when it can run, or null
+     * @param executedAt         when it ran, or null
+     */
+    public record BatchResponse(
+            String id,
+            String number,
+            String kind,
+            String status,
+            int approvals,
+            @JsonProperty("approvals_required") int approvalsRequired,
+            List<BatchMemberResponse> members,
+            @JsonProperty("quarantine_until") Instant quarantineUntil,
+            @JsonProperty("executed_at") Instant executedAt) { }
+
+    /**
+     * Opens warnings for inactive accounts.
+     *
+     * @param days         days without signing in
+     * @param confirmation password and second factor
+     */
+    public record InactivityBody(
+            @NotNull @jakarta.validation.constraints.Min(MIN_INACTIVITY_DAYS) Integer days,
+            @NotNull @Valid ConfirmationBody confirmation) { }
+
+    /**
+     * An account that qualifies for an inactivity warning.
+     *
+     * @param userId    the account
+     * @param lastLogin last sign-in, or null if it never signed in
+     */
+    public record InactiveAccountResponse(
+            @JsonProperty("user_id") String userId,
+            @JsonProperty("last_login") Instant lastLogin) { }
 
     /**
      * A retention hold requested by another service.

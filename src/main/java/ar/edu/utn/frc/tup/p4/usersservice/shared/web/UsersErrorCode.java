@@ -270,6 +270,10 @@ public enum UsersErrorCode {
     USERS_PRIVACY_SCOPE_MISMATCH(ErrorTypes.PRIVACY_SCOPE_MISMATCH, HttpStatus.BAD_REQUEST),
     /** Privacy: the sealed identity does not exist for the caller or its term ended. */
     USERS_SEALED_IDENTITY_UNAVAILABLE(ErrorTypes.SEALED_IDENTITY_UNAVAILABLE, HttpStatus.NOT_FOUND),
+    /** Privacy: the batch does not allow that action in its current state. */
+    USERS_DATA_BATCH_INVALID_STATE(ErrorTypes.DATA_BATCH_INVALID_STATE, HttpStatus.CONFLICT),
+    /** Privacy: the organization reached its daily erasure limit. */
+    USERS_DATA_BATCH_DAILY_LIMIT(ErrorTypes.DATA_BATCH_DAILY_LIMIT, HttpStatus.CONFLICT),
     /** Privacy: a sensitive read needs an active elevation. */
     USERS_PRIVACY_ELEVATION_REQUIRED(ErrorTypes.PRIVACY_ELEVATION_REQUIRED, HttpStatus.FORBIDDEN),
     /** Privacy: the resolver must enable TOTP first. */
