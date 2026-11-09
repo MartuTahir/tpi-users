@@ -176,8 +176,8 @@ public class RectificationService {
                     "The rectification does not apply in this state.", Map.of("status", request.status().name()));
         }
         UUID executionId = UUID.randomUUID();
+        List<String> expected = owners(request);
         transaction.executeWithoutResult(tx -> {
-            List<String> expected = owners(request);
             jdbc.update("INSERT INTO privacy_executions (id, data_request_id, user_id, scope_key, type, status, "
                     + "expected_services, opened_by, opened_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     executionId.toString(), request.id().toString(), request.userId().toString(),
@@ -196,7 +196,7 @@ public class RectificationService {
                         payload);
             }
         });
-        if (owners(request).contains(SELF)) {
+        if (expected.contains(SELF)) {
             applyOwn(request, executionId);
             recordResponse(executionId, SELF, "EXECUTED");
         }

@@ -110,17 +110,18 @@ public class InactivityService {
     public List<InactiveAccountResponse> preview(Actor actor, int days) {
         requireOrganization(actor);
         LocalDateTime limit = now().minusDays(days);
-        return jdbc.query("SELECT u.id, (SELECT MAX(l.logged_in_at) FROM login_history l WHERE l.user_id = u.id) "
-                + "AS last_login FROM users u WHERE u.organization_id = ? AND u.role <> 'ADMIN' AND "
+        return jdbc.query("SELECT u.id, MAX(l.logged_in_at) AS last_login FROM users u LEFT JOIN login_history l "
+                + "ON l.user_id = u.id WHERE u.organization_id = ? AND u.role <> 'ADMIN' AND "
                 + "u.anonymized_at IS NULL AND u.deleted_at IS NULL AND u.account_status = 'ACTIVE' "
-                + "AND u.created_at <= ? AND COALESCE((SELECT MAX(l.logged_in_at) FROM login_history l WHERE "
-                + "l.user_id = u.id), '1970-01-01') <= ? AND NOT EXISTS (SELECT 1 FROM retention_holds h WHERE "
+                + "AND u.created_at <= ? AND NOT EXISTS (SELECT 1 FROM retention_holds h WHERE "
                 + "h.user_id = u.id AND h.status IN ('PLACING', 'ACTIVE')) AND NOT EXISTS (SELECT 1 FROM "
                 + "inactivity_warnings w WHERE w.user_id = u.id AND w.status IN ('ISSUED', 'EXPIRED')) "
-                + "ORDER BY u.id LIMIT 500",
-                (rs, n) -> new InactiveAccountResponse(rs.getString("id"),
-                        rs.getObject("last_login", LocalDateTime.class) == null ? null
-                                : rs.getObject("last_login", LocalDateTime.class).toInstant(ZoneOffset.UTC)),
+                + "GROUP BY u.id HAVING COALESCE(MAX(l.logged_in_at), '1970-01-01') <= ? ORDER BY u.id LIMIT 500",
+                (rs, n) -> {
+                    LocalDateTime last = rs.getObject("last_login", LocalDateTime.class);
+                    return new InactiveAccountResponse(rs.getString("id"),
+                            last == null ? null : last.toInstant(ZoneOffset.UTC));
+                },
                 actor.organizationId().toString(), limit, limit);
     }
 
