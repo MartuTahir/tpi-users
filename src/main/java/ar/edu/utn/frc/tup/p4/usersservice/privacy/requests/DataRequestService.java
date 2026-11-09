@@ -451,6 +451,14 @@ public class DataRequestService {
         }
         audit.timeline(chainScope(request), request.id(), event, request.status().name(),
                 next.name(), actorId, role);
+        if (next.isTerminal() || next == DataRequestStatus.CONFIRMED_BY_ALL) {
+            // The data is "under review" (art. 16.6) only while a rectification is open.
+            jdbc.update("UPDATE users SET data_under_review_at = NULL WHERE id = ? AND NOT EXISTS "
+                    + "(SELECT 1 FROM data_requests r WHERE r.user_id = ? AND r.id <> ? AND r.type IN "
+                    + "('RECTIFICATION', 'UPDATE') AND r.status NOT IN ('INFORMED', 'REJECTED', 'FAILED', "
+                    + "'CANCELLED', 'CONFIRMED_BY_ALL'))", request.userId().toString(),
+                    request.userId().toString(), request.id().toString());
+        }
         return requests.find(request.id()).orElseThrow(DataRequestService::notFound);
     }
 

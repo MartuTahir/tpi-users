@@ -29,6 +29,15 @@ public final class PrivacyDtos {
     /** Maximum length of a reason or function code. */
     public static final int CODE_LENGTH = 40;
 
+    /** Maximum length of a data key or field name. */
+    public static final int KEY_LENGTH = 80;
+
+    /** Maximum length of a corrected value. */
+    public static final int VALUE_LENGTH = 500;
+
+    /** Maximum length of an evidence reference. */
+    public static final int REF_LENGTH = 255;
+
     /** Longest legal basis. */
     public static final int NORM = 500;
 
@@ -70,6 +79,7 @@ public final class PrivacyDtos {
      * @param scopeDataKeys   data keys the request is limited to (not for ACCESS)
      * @param reason          why (required for erasure and objection)
      * @param responseChannel SCREEN (default), EMAIL or OFFICIAL_CHANNEL
+     * @param items           values to correct (required for RECTIFICATION and UPDATE)
      * @param confirmation    password and second factor
      */
     public record CreateRequestBody(
@@ -78,7 +88,23 @@ public final class PrivacyDtos {
             @JsonProperty(SCOPE_DATA_KEYS) List<String> scopeDataKeys,
             @Size(max = LONG_TEXT) String reason,
             @JsonProperty("response_channel") String responseChannel,
+            List<@Valid RectificationItemBody> items,
             @NotNull @Valid ConfirmationBody confirmation) { }
+
+    /**
+     * One value a person asks to correct. The new value is kept encrypted and
+     * never travels in an event: the services fetch it by request id.
+     *
+     * @param dataKey     catalog key of the data (for example users.identity)
+     * @param fieldName   the field inside it
+     * @param newValue    the value the person says is right
+     * @param evidenceRef reference to the supporting evidence, or null
+     */
+    public record RectificationItemBody(
+            @JsonProperty("data_key") @NotBlank @Size(max = KEY_LENGTH) String dataKey,
+            @JsonProperty("field_name") @NotBlank @Size(max = KEY_LENGTH) String fieldName,
+            @JsonProperty("new_value") @NotBlank @Size(max = VALUE_LENGTH) String newValue,
+            @JsonProperty("evidence_ref") @Size(max = REF_LENGTH) String evidenceRef) { }
 
     /**
      * Staff log a request received in writing.

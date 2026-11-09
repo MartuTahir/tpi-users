@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.IdentityBlock;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.SummaryResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.execution.PrivacyExecutionService;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.export.AccessExportService;
+import ar.edu.utn.frc.tup.p4.usersservice.privacy.rectification.RectificationService;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.security.DataRequestAccessGuard;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.security.PrivacyStrongConfirmation;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.security.PrivacyStrongConfirmation.Confirmation;
@@ -83,6 +84,9 @@ public class PrivacyAdminService {
     /** Access export. */
     private final AccessExportService exports;
 
+    /** Rectification. */
+    private final RectificationService rectifications;
+
     /**
      * @param repository      stored requests
      * @param lifecycleService lifecycle
@@ -93,12 +97,13 @@ public class PrivacyAdminService {
      * @param viewBuilder     response bodies
      * @param executionService execution of approved requests
      * @param exportService access export
+     * @param rectificationService rectification
      */
     public PrivacyAdminService(DataRequestRepository repository, DataRequestService lifecycleService,
                                DataRequestAccessGuard accessGuard, ResolverPolicy policy,
                                PrivacyStrongConfirmation strong, PrivacyAuditService auditService,
                                DataRequestViews viewBuilder, PrivacyExecutionService executionService,
-                               AccessExportService exportService) {
+                               AccessExportService exportService, RectificationService rectificationService) {
         this.requests = repository;
         this.lifecycle = lifecycleService;
         this.guard = accessGuard;
@@ -108,6 +113,7 @@ public class PrivacyAdminService {
         this.views = viewBuilder;
         this.execution = executionService;
         this.exports = exportService;
+        this.rectifications = rectificationService;
     }
 
     /**
@@ -250,11 +256,16 @@ public class PrivacyAdminService {
             throw ApiException.accessDenied();
         }
         confirmation.requireResolverTotp(actor.id());
+        boolean irreversible = request.type() == DataRequestType.ERASURE;
         confirmation.require(actor.id(), PrivacyScope.key(actor.organizationId()), confirmed,
-                request.type() == DataRequestType.ACCESS ? null : request.number());
-        return request.type() == DataRequestType.ACCESS ? exports.execute(request, actor.id())
-                : execution.execute(request, actor.id());
+                irreversible ? request.number() : null);
+        return switch (request.type()) {
+            case ACCESS -> exports.execute(request, actor.id());
+            case RECTIFICATION, UPDATE -> rectifications.execute(request, actor.id());
+            default -> execution.execute(request, actor.id());
+        };
     }
+
     private DataRequest visible(Actor actor, UUID id) {
         return actor.platform() ? guard.forPlatform(actor.id(), id)
                 : guard.forOrganization(actor.id(), actor.organizationId(), id);

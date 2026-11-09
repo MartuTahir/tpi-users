@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.OverviewRespon
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.ProfileResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.TemplateResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.requests.DataRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.privacy.rectification.RectificationService;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.requests.DataRequestRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.requests.DataRequestService;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.requests.DataRequestType;
@@ -86,6 +87,9 @@ public class PersonPrivacyController {
     /** Privacy profile. */
     private final PrivacyProfileService profiles;
 
+    /** Rectification items. */
+    private final RectificationService rectifications;
+
     /**
      * @param lifecycleService lifecycle
      * @param accessGuard      who may see what
@@ -94,13 +98,15 @@ public class PersonPrivacyController {
      * @param strong           double confirmation
      * @param templateService  retention terms
      * @param profileService   privacy profile
+     * @param rectificationService rectification items
      */
     public PersonPrivacyController(DataRequestService lifecycleService,
                                    DataRequestAccessGuard accessGuard, DataRequestViews viewBuilder,
                                    DataRequestRepository repository,
                                    PrivacyStrongConfirmation strong,
                                    RetentionTemplateService templateService,
-                                   PrivacyProfileService profileService) {
+                                   PrivacyProfileService profileService,
+                                   RectificationService rectificationService) {
         this.lifecycle = lifecycleService;
         this.guard = accessGuard;
         this.views = viewBuilder;
@@ -108,6 +114,7 @@ public class PersonPrivacyController {
         this.confirmation = strong;
         this.templates = templateService;
         this.profiles = profileService;
+        this.rectifications = rectificationService;
     }
 
     /**
@@ -132,6 +139,10 @@ public class PersonPrivacyController {
         if (type == null) {
             throw ApiException.validation("type is required");
         }
+        boolean isRectification = type == DataRequestType.RECTIFICATION || type == DataRequestType.UPDATE;
+        if (isRectification && (body.items() == null || body.items().isEmpty())) {
+            throw ApiException.validation("A rectification needs at least one item.");
+        }
         boolean needsReason = type == DataRequestType.ERASURE || type == DataRequestType.OBJECTION;
         if (needsReason && (body.reason() == null || body.reason().isBlank())) {
             throw ApiException.validation("A reason is required for this type of request.");
@@ -146,6 +157,9 @@ public class PersonPrivacyController {
                         ResponseChannel.SCREEN).name(), PrivacyCallers.locale(language),
                 type == DataRequestType.ACCESS ? null : PrivacyCallers.joinKeys(body.scopeDataKeys()),
                 body.reason(), null));
+        if (isRectification) {
+            rectifications.record(created, body.items());
+        }
         return views.of(created, true);
     }
 
