@@ -12,6 +12,9 @@ public final class UsersPermissions {
     /** Look up staff and read public profiles, without account administration. */
     public static final String DIRECTORY_READ = "users.directory.read";
 
+    /** Read name, email and student number of a student of a cohort the caller teaches. */
+    public static final String COHORT_STUDENT_PROFILE_READ = "users.cohort-student-profile.read";
+
     /** Deactivate people. */
     public static final String USERS_WRITE = "users.users.write";
 

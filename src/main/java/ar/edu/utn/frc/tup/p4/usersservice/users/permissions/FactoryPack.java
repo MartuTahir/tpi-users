@@ -379,6 +379,7 @@ public enum FactoryPack {
                 "theoretical-challenge.item.write",
                 "theoretical-challenge.marketplace.read",
                 "theoretical-challenge.marketplace.write",
+                "users.cohort-student-profile.read",
                 "users.directory.read",
                 "users.whitelist-requests.write",
                 "users.data-requests.intake");
@@ -388,6 +389,7 @@ public enum FactoryPack {
         return Set.of(
                 "accounting.accounts.read",
                 "accounting.cohort-economy.read",
+                "backoffice.reports.read",
                 "backoffice.reports.write",
                 "community.answer.write",
                 "community.audit.read",

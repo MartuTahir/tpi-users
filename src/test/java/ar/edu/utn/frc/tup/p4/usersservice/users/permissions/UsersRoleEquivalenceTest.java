@@ -245,6 +245,8 @@ class UsersRoleEquivalenceTest {
         Set<String> needed = new HashSet<>();
         PERMISSION_OF.values().forEach(needed::addAll);
         needed.add("users.organization.read");
+        // Guards the cohort student profile endpoint; Courses confirms the cohort relation on every call.
+        needed.add("users.cohort-student-profile.read");
         needed.add("users.organization.write");
         // This permission controls the admin-wide directory projection after the route gate.
         needed.add("users.users.read");

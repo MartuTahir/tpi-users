@@ -1,6 +1,6 @@
 {
   "source": "docs/entregables/equipos/paquetes-base.yml",
-  "compose_permissions_revision": "b7cf60cfe1ea0215ed3b31bf55c2a6b2c879b8cff5c7c3a0367bff93c65e001f",
+  "compose_permissions_revision": "eeb8b297b8cb7c8c920f9de9fead70422ccd2503d24a88e3bd35683cd5b27ecf",
   "java_pack_mapping": {
     "STUDENT": "ESTUDIANTE",
     "PROFESSOR": "PROFESOR",
@@ -280,6 +280,7 @@
       "theoretical-challenge.item.write",
       "theoretical-challenge.marketplace.read",
       "theoretical-challenge.marketplace.write",
+      "users.cohort-student-profile.read",
       "users.data-requests.intake",
       "users.directory.read",
       "users.whitelist-requests.write"
@@ -287,6 +288,7 @@
     "GESTOR": [
       "accounting.accounts.read",
       "accounting.cohort-economy.read",
+      "backoffice.reports.read",
       "backoffice.reports.write",
       "community.answer.write",
       "community.audit.read",
