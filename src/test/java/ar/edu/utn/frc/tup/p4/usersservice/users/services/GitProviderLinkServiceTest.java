@@ -58,6 +58,8 @@ class GitProviderLinkServiceTest {
     @BeforeEach
     void setUp() {
         organization = Organization.create("test-" + UUID.randomUUID().toString().substring(0, 8), "Test organization");
+        // A new organization starts without the requirement; these cases cover one that requires a link.
+        organization.setGitLinkRequired(true);
         user = User.createForOrganization(organization.getId(), "Ana", "P",
                 "ana-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", Role.STUDENT, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
