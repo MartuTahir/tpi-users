@@ -64,6 +64,7 @@ class ProfileScopeIT extends AbstractIntegrationTest {
 
     private UUID target;
     private UUID caller;
+    private UUID professor;
 
     private UUID student;
 
@@ -73,9 +74,10 @@ class ProfileScopeIT extends AbstractIntegrationTest {
         // A REAL caller: AccountGateInterceptor looks the person up by
         // X-User-Id on every authenticated request, so an invented UUID gets
         // invalid-credentials and the test would measure the gate, not the scope.
-        // PROFESSOR, not STUDENT: CA2 rejects every STUDENT caller outright,
-        // which would make this fixture measure that rule instead of the scope.
-        caller = persistActive("Beto", "Quiroga", "betoq", Role.PROFESSOR);
+        // ADMIN: the full profile needs users.full-profile.read, which only the ADMIN pack holds. A
+        // PROFESSOR or a STUDENT caller would make this fixture measure that rule instead of the scope.
+        caller = persistActive("Beto", "Quiroga", "betoq", Role.ADMIN);
+        professor = persistActive("Dani", "Lopez", "danil", Role.PROFESSOR);
         student = persistActive("Cami", "Diaz", "camid", Role.STUDENT);
     }
 
@@ -109,7 +111,7 @@ class ProfileScopeIT extends AbstractIntegrationTest {
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, caller.toString())
                 .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
-                .header(IdentityHeaders.USER_ROLES, "PROFESSOR"));
+                .header(IdentityHeaders.USER_ROLES, "ADMIN"));
     }
 
     private HttpResponse<String> asStudent() throws IOException, InterruptedException {
@@ -183,14 +185,20 @@ class ProfileScopeIT extends AbstractIntegrationTest {
                 .isEqualTo(repo.findById(target).orElseThrow().getCreatedAt().truncatedTo(ChronoUnit.MICROS));
     }
 
+    /**
+     * The full profile is for a holder of {@code users.full-profile.read}, which only the ADMIN pack has. A
+     * PROFESSOR reads the students of a cohort they teach through {@code GET /profile/{id}/cohorts/{cohortId}}.
+     */
     @Test
-    void a_PROFESSOR_over_HTTP_gets_role_and_created_at_as_null() throws Exception {
-        HttpResponse<String> response = asPerson();
+    void a_PROFESSOR_over_HTTP_is_denied_the_full_profile() throws Exception {
+        HttpResponse<String> response = send(HttpRequest.newBuilder()
+                .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
+                .header(IdentityHeaders.USER_ID, professor.toString())
+                .header(IdentityHeaders.USER_ROLES, "PROFESSOR"));
 
-        assertThat(response.statusCode()).isEqualTo(200);
-        JsonNode body = objectMapper.readTree(response.body());
-        assertThat(body.get("role").isNull()).isTrue();
-        assertThat(body.get("created_at").isNull()).isTrue();
+        assertThat(response.statusCode()).isEqualTo(403);
+        assertThat(response.body()).contains("access-denied");
     }
 
     @Test
@@ -214,9 +222,8 @@ class ProfileScopeIT extends AbstractIntegrationTest {
     }
 
     /**
-     * The other half: this endpoint is "what any classmate can see" (DEC-36),
-     * so a person reaches it with no scope at all — people do not have scopes.
-     * Adding the scope check must not lock them out.
+     * The other half: a person reaches this endpoint with no scope at all, because people do not
+     * have scopes; what they need is the permission. Adding the scope check must not lock them out.
      */
     @Test
     void a_person_still_reads_the_profile_without_any_scope() throws Exception {
@@ -246,7 +253,7 @@ class ProfileScopeIT extends AbstractIntegrationTest {
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.USER_ID, caller.toString())
-                .header(IdentityHeaders.USER_ROLES, "PROFESSOR");
+                .header(IdentityHeaders.USER_ROLES, "ADMIN");
 
         HttpResponse<String> byRef = send(person, ref);
 
@@ -273,7 +280,7 @@ class ProfileScopeIT extends AbstractIntegrationTest {
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.USER_ID, caller.toString())
-                .header(IdentityHeaders.USER_ROLES, "PROFESSOR");
+                .header(IdentityHeaders.USER_ROLES, "ADMIN");
 
         assertThat(send(student, publicRefs.encode(target)).statusCode()).isEqualTo(403);
         // An account that does not exist answers the same by reference as by id (403, never a 404 that
@@ -284,6 +291,6 @@ class ProfileScopeIT extends AbstractIntegrationTest {
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.USER_ID, caller.toString())
-                .header(IdentityHeaders.USER_ROLES, "PROFESSOR"), "not-a-reference").statusCode()).isEqualTo(404);
+                .header(IdentityHeaders.USER_ROLES, "ADMIN"), "not-a-reference").statusCode()).isEqualTo(404);
     }
 }
