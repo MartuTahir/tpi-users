@@ -39,4 +39,14 @@ public record AuditEntryResponse(@JsonProperty("entity_type") AuditEntityType en
                                  Map<String, Object> snapshot,
                                  boolean current,
                                  @JsonProperty("changed_fields") List<String> changedFields,
-                                 AuditAction action) { }
+                                 AuditAction action) {
+
+    /**
+     * @param named what the entry did
+     * @return this entry with its action
+     */
+    public AuditEntryResponse withAction(AuditAction named) {
+        return new AuditEntryResponse(entityType, entityId, version, changedAt, actorUser, actorService,
+                traceId, snapshot, current, changedFields, named);
+    }
+}

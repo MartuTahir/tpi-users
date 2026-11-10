@@ -6,6 +6,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -32,12 +34,36 @@ class AuditSortTest {
     }
 
     @Test
+    void neither_the_field_nor_the_direction_minds_the_case() {
+        assertThat(AuditSort.parse("ACTOR,asc")).isEqualTo(new AuditSort(AuditSortField.ACTOR, true));
+        assertThat(AuditSort.parse("Changed_At,Desc")).isEqualTo(AuditSort.NEWEST_FIRST);
+    }
+
+    @Test
+    void the_parameter_is_read_once() {
+        assertThat(AuditSort.parse((List<String>) null)).isEqualTo(AuditSort.NEWEST_FIRST);
+        assertThat(AuditSort.parse(List.of())).isEqualTo(AuditSort.NEWEST_FIRST);
+        assertThat(AuditSort.parse(List.of("actor,desc"))).isEqualTo(new AuditSort(AuditSortField.ACTOR, false));
+    }
+
+    @Test
+    void a_repeated_parameter_is_rejected_even_when_its_parts_would_read_as_one_order() {
+        // Joined, these would be `actor,desc` and `changed_at,asc`.
+        for (List<String> repeated : List.of(List.of("actor", "desc"), List.of("changed_at", "asc"),
+                List.of("actor,asc", "actor,asc"), List.of("actor,asc", ""))) {
+            assertThatThrownBy(() -> AuditSort.parse(repeated))
+                    .isInstanceOf(ApiException.class)
+                    .hasMessageContaining("once");
+        }
+    }
+
+    @Test
     void a_field_without_a_direction_is_ascending() {
         assertThat(AuditSort.parse("actor")).isEqualTo(new AuditSort(AuditSortField.ACTOR, true));
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"nope", "ACTOR,asc", "updatedAt,desc", ",asc",
+    @ValueSource(strings = {"nope", "updatedAt,desc", ",asc",
         "actor,sideways", "actor,", "actor,asc,entity", "actor,asc,desc"})
     void an_unknown_field_or_direction_is_a_validation_error_never_ignored(String raw) {
         assertThatThrownBy(() -> AuditSort.parse(raw))

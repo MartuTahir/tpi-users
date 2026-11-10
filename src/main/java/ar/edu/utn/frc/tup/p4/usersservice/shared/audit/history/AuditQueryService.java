@@ -9,10 +9,13 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Read-only search over the audited tables and their history tables, merged
@@ -48,19 +51,19 @@ public class AuditQueryService {
     /** The kinds of entity the log covers, in the order of {@link AuditEntityType}. */
     private final Map<AuditEntityType, AuditSource<?, ?>> sources = new EnumMap<>(AuditEntityType.class);
 
-    /** Orders the log in the database when the order is not newest first. */
-    private final AuditSortedReader sortedReader;
+    /** Orders the log in the database when the order is not newest first, and names the actions. */
+    private final AuditLogSql logSql;
 
     /**
      * Creates the service with the kinds of entity it covers.
      *
      * @param auditSources one source per kind of audited entity
-     * @param auditSortedReader reader of the log in an order other than newest first
+     * @param auditLogSql orders the log in the database and names the actions
      * @throws IllegalStateException when a kind has two sources or none: a kind without a
      *         source would silently return nothing, and a second one would replace the first
      */
-    AuditQueryService(List<AuditSource<?, ?>> auditSources, AuditSortedReader auditSortedReader) {
-        this.sortedReader = auditSortedReader;
+    AuditQueryService(List<AuditSource<?, ?>> auditSources, AuditLogSql auditLogSql) {
+        this.logSql = auditLogSql;
         for (AuditSource<?, ?> source : auditSources) {
             if (sources.put(source.type(), source) != null) {
                 throw new IllegalStateException("More than one audit source for " + source.type());
@@ -122,7 +125,7 @@ public class AuditQueryService {
                 .limit(size)
                 .map(entry -> sources.get(entry.entityType()).withChangedFields(entry))
                 .toList();
-        return new AuditPageResponse(items, page, size, total);
+        return new AuditPageResponse(named(items), page, size, total);
     }
 
     /**
@@ -147,13 +150,37 @@ public class AuditQueryService {
                 .filter(source -> filter.includes(source.type())
                         && !OrganizationScope.hidden(source.isOrganizationScoped(), organizationId))
                 .toList();
-        AuditSortedReader.Slice slice = sortedReader.read(visible, filter, sort, page, size, organizationId);
+        AuditLogSql.Slice slice = logSql.read(visible, filter, sort, page, size, organizationId);
+        // One read per kind and table, not one per entry.
+        Map<AuditLogSql.Key, AuditEntryResponse> found = new HashMap<>();
+        slice.keys().stream().collect(Collectors.groupingBy(AuditLogSql.Key::kind))
+                .forEach((kind, keys) -> found.putAll(sources.get(kind).entries(keys)));
         List<AuditEntryResponse> items = slice.keys().stream()
-                .map(key -> sources.get(key.kind()).entry(key.entityId(), key.version()))
-                .flatMap(Optional::stream)
-                .map(entry -> sources.get(entry.entityType()).withChangedFields(entry))
+                .map(key -> sources.get(key.kind()).withChangedFields(present(found.get(key), key)))
                 .toList();
-        return new AuditPageResponse(items, page, size, slice.total());
+        return new AuditPageResponse(named(items), page, size, slice.total());
+    }
+
+    // Names what each entry of a page did, with one query per kind of entity in the page.
+    private List<AuditEntryResponse> named(List<AuditEntryResponse> entries) {
+        Map<AuditEntityType, Set<UUID>> rows = new EnumMap<>(AuditEntityType.class);
+        entries.forEach(entry -> rows.computeIfAbsent(entry.entityType(), kind -> new HashSet<>())
+                .add(entry.entityId()));
+        Map<AuditLogSql.Key, AuditAction> actions = new HashMap<>();
+        rows.forEach((kind, ids) -> actions.putAll(logSql.actions(sources.get(kind), ids)));
+        return entries.stream().map(entry -> {
+            AuditLogSql.Key key = new AuditLogSql.Key(entry.entityType(), entry.entityId(), entry.version());
+            return entry.withAction(present(actions.get(key), key));
+        }).toList();
+    }
+
+    // Rows are never deleted and a search reads inside one transaction, so an entry the search
+    // found is there to be read. A page that silently came short would hide the entry: fail.
+    private static <T> T present(T value, AuditLogSql.Key key) {
+        if (value == null) {
+            throw new IllegalStateException("Audit entry " + key + " was found by the search and cannot be read");
+        }
+        return value;
     }
 
     private void validate(AuditFilter filter, int page, int size) {

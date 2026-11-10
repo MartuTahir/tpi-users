@@ -18,10 +18,10 @@ class AuditQueryServiceTest {
 
     @Test
     void a_kind_of_entity_without_a_source_fails_at_startup_instead_of_returning_nothing() {
-        assertThatThrownBy(() -> new AuditQueryService(List.of(userSource()), mock(AuditSortedReader.class)))
+        assertThatThrownBy(() -> new AuditQueryService(List.of(userSource()), mock(AuditLogSql.class)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("No audit source for " + AuditEntityType.WHITELIST_ENTRY);
-        assertThatThrownBy(() -> new AuditQueryService(List.of(), mock(AuditSortedReader.class)))
+        assertThatThrownBy(() -> new AuditQueryService(List.of(), mock(AuditLogSql.class)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("No audit source for " + AuditEntityType.USER);
     }
@@ -29,7 +29,7 @@ class AuditQueryServiceTest {
     @Test
     void two_sources_for_one_kind_fail_at_startup_instead_of_one_replacing_the_other() {
         assertThatThrownBy(() -> new AuditQueryService(List.<AuditSource<?, ?>>of(userSource(), userSource()),
-                mock(AuditSortedReader.class)))
+                mock(AuditLogSql.class)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("More than one audit source for " + AuditEntityType.USER);
     }

@@ -1,14 +1,13 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.audit.history;
 
 import java.util.EnumMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 /**
  * What an entry of the audit log did, read from the columns it changed. The
- * log stores states, not names of actions, so this is the one place that names
- * them: the response carries it and the order by action uses the same rules.
+ * log stores states, not names of actions: {@link AuditLogSql} names them, in
+ * one place, for the entries of a page and for the order by action alike.
  */
 public enum AuditAction {
 
@@ -62,29 +61,5 @@ public enum AuditAction {
      */
     public static boolean hasRole(AuditEntityType type) {
         return type == AuditEntityType.USER;
-    }
-
-    /**
-     * Names what an entry did; the first rule that matches wins.
-     *
-     * @param type the kind of audited entity
-     * @param snapshot the state the entry holds
-     * @param changed the columns that changed, null for a first state
-     * @return the action
-     */
-    public static AuditAction of(AuditEntityType type, Map<String, Object> snapshot, List<String> changed) {
-        if (changed == null) {
-            return CREATED;
-        }
-        if (changed.contains(DELETED_AT)) {
-            return snapshot.get(DELETED_AT) == null ? RESTORED : REMOVED;
-        }
-        if (hasRole(type) && changed.contains(ROLE)) {
-            return ROLE_CHANGED;
-        }
-        if (statusColumn(type).filter(changed::contains).isPresent()) {
-            return STATUS_CHANGED;
-        }
-        return changed.isEmpty() ? UNCHANGED : UPDATED;
     }
 }

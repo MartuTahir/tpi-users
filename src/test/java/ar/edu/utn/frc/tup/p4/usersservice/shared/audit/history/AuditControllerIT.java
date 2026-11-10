@@ -708,10 +708,26 @@ class AuditControllerIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void the_action_reads_the_same_change_as_changed_fields() throws Exception {
+        insertServiceClientHistory();
+        // The action is named in SQL and changed_fields by the service: over every entry the log
+        // holds, in both scopes and whatever the order, they must tell the same change.
+        for (String query : new String[] {"?size=100", "?size=100&sort=action,asc"}) {
+            for (HttpResponse<String> response : List.of(get(query, admin, "ADMIN"), getPlatform(query))) {
+                assertThat(response.statusCode()).as(query).isEqualTo(200);
+                JsonNode items = json.readTree(response.body()).get("items");
+                assertThat(items).as(query).isNotEmpty();
+                for (JsonNode item : items) {
+                    assertThat(item.get("action").asText()).as(item.toString()).isEqualTo(actionOf(item));
+                }
+            }
+        }
+    }
+
+    @Test
     void the_order_by_action_agrees_with_the_action_every_entry_names() throws Exception {
         insertServiceClientHistory();
-        // The order is decided in SQL and the name in the service: over every kind of entity
-        // the log holds, in both scopes, the names must come out in order.
+        // Over every kind of entity the log holds, in both scopes, the names must come out in order.
         for (String direction : new String[] {"asc", "desc"}) {
             String query = "?size=100&sort=action," + direction;
             for (HttpResponse<String> response : List.of(get(query, admin, "ADMIN"), getPlatform(query))) {
@@ -757,6 +773,40 @@ class AuditControllerIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void a_repeated_sort_is_a_validation_error_even_when_its_parts_would_read_as_one_order() throws Exception {
+        for (String query : new String[] {"?sort=actor&sort=desc", "?sort=changed_at&sort=asc",
+            "?sort=actor,asc&sort=actor,asc"}) {
+            HttpResponse<String> response = get(query, admin, "ADMIN");
+
+            assertThat(response.statusCode()).as(query).isEqualTo(400);
+            assertThat(response.body()).as(query).contains("validation").contains("sort");
+        }
+    }
+
+    @Test
+    void an_empty_sort_is_the_default_order_like_an_empty_entity_is_every_kind() throws Exception {
+        assertThat(versions(entries("?entity_id=" + target + "&sort=")))
+                .containsExactlyElementsOf(versions(entries("?entity_id=" + target)));
+    }
+
+    @Test
+    void a_full_sorted_page_brings_every_entry_it_counts() throws Exception {
+        for (int change = 0; change < 6; change++) {
+            changeRole(target, change % 2 == 0 ? Role.PROFESSOR : Role.STUDENT);
+        }
+        // 9 states of one row: the page is read in two queries, and none may be lost on the way.
+        for (String sort : new String[] {"actor,asc", "action,desc", "subject,asc", "changed_at,asc"}) {
+            JsonNode body = json.readTree(get("?entity_id=" + target + "&sort=" + sort, admin, "ADMIN").body());
+
+            assertThat(body.get("total").asLong()).as(sort).isEqualTo(9);
+            assertThat(body.get("items")).as(sort).hasSize(9);
+            Set<String> states = new LinkedHashSet<>();
+            body.get("items").forEach(item -> states.add(item.get("version").asText()));
+            assertThat(states).as(sort).hasSize(9);
+        }
+    }
+
+    @Test
     void a_sorted_search_keeps_the_read_window() throws Exception {
         assertThat(get("?sort=actor,asc&page=100&size=100", admin, "ADMIN").statusCode()).isEqualTo(400);
         assertThat(get("?sort=actor,asc&page=99&size=100", admin, "ADMIN").statusCode()).isEqualTo(200);
@@ -764,6 +814,31 @@ class AuditControllerIT extends AbstractIntegrationTest {
 
     private List<String> versions(List<JsonNode> entries) {
         return entries.stream().map(entry -> entry.get("version").asText()).toList();
+    }
+
+    /** The action an entry should name, worked out here from what the entry says it changed. */
+    private String actionOf(JsonNode item) {
+        if (item.get("changed_fields").isNull()) {
+            return "CREATED";
+        }
+        List<String> changed = strings(item.get("changed_fields"));
+        String kind = item.get("entity_type").asText();
+        if (changed.contains("deleted_at")) {
+            return item.get("snapshot").get("deleted_at").isNull() ? "RESTORED" : "REMOVED";
+        }
+        if ("USER".equals(kind) && changed.contains("role")) {
+            return "ROLE_CHANGED";
+        }
+        String status = switch (kind) {
+            case "USER" -> "account_status";
+            case "STAFF_INVITATION" -> "state";
+            case "WHITELIST_REQUEST" -> "status";
+            default -> "";
+        };
+        if (changed.contains(status)) {
+            return "STATUS_CHANGED";
+        }
+        return changed.isEmpty() ? "UNCHANGED" : "UPDATED";
     }
 
     private List<String> actions(List<JsonNode> entries) {

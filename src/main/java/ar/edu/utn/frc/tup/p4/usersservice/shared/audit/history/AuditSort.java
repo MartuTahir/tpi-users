@@ -25,6 +25,9 @@ public record AuditSort(AuditSortField field, boolean ascending) {
     /** Descending direction as it travels. */
     private static final String DESCENDING = "desc";
 
+    /** How many times a request may carry the parameter. */
+    private static final int ONCE = 1;
+
     /** Parts of a parameter that names a field and no direction. */
     private static final int FIELD_ONLY = 1;
 
@@ -32,8 +35,27 @@ public record AuditSort(AuditSortField field, boolean ascending) {
     private static final int FIELD_AND_DIRECTION = 2;
 
     /**
-     * Reads a {@code sort} parameter, {@code <field>,<asc|desc>}. The direction
-     * may be left out and is then ascending.
+     * Reads the {@code sort} parameter of a request, which may be given once.
+     *
+     * @param values every value the request carries, null or empty for none
+     * @return the order it asks for
+     * @throws ApiException a 400 when it is repeated or its value is not an order
+     */
+    public static AuditSort parse(List<String> values) {
+        if (values == null || values.isEmpty()) {
+            return NEWEST_FIRST;
+        }
+        // The parts of a repeated parameter are never put together into one order.
+        if (values.size() > ONCE) {
+            throw ApiException.invalidValue(
+                    "Parameter 'sort' must be given once, as in 'sort=actor,asc'.", PARAMETER);
+        }
+        return parse(values.get(0));
+    }
+
+    /**
+     * Reads a {@code sort} value, {@code <field>,<asc|desc>}, in any case. The
+     * direction may be left out and is then ascending.
      *
      * @param raw the parameter as received; null or blank means newest first
      * @return the order it asks for
@@ -44,7 +66,7 @@ public record AuditSort(AuditSortField field, boolean ascending) {
             return NEWEST_FIRST;
         }
         String[] parts = raw.split(",", -1);
-        AuditSortField field = AuditSortField.fromWire(parts[0].trim())
+        AuditSortField field = AuditSortField.fromWire(parts[0].trim().toLowerCase(Locale.ROOT))
                 .orElseThrow(() -> ApiException.invalidValue(
                         "Parameter 'sort' names a field the log cannot be ordered by.",
                         PARAMETER, AuditSortField.wireNames()));

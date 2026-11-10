@@ -146,8 +146,7 @@ public class AuditController {
         UUID effectiveEntityId = parseEntityId(rawEntityId, parameterName);
         validateRawPageSize(queryParameters.getFirst("size"));
         // Read raw, like entity_id: a repeated sort is rejected instead of keeping the first one.
-        List<String> rawSort = queryParameters.get("sort");
-        AuditSort order = AuditSort.parse(rawSort == null ? null : String.join(",", rawSort));
+        AuditSort order = AuditSort.parse(queryParameters.get("sort"));
         UUID organizationId = organizationGuard.requireReadableOrganization(principal);
         return audit.search(new AuditFilter(entityTypes(entity), effectiveEntityId, actor, from, to),
                 order, pageable.getPageNumber(), pageable.getPageSize(), organizationId);
