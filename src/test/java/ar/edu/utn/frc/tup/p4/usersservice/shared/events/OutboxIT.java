@@ -110,10 +110,10 @@ class OutboxIT extends AbstractIntegrationTest {
             assertThat(fieldNames(payload)).containsExactlyInAnyOrderElementsOf(expectedKeys.get(i));
             assertThat(value).doesNotContain("eventId", "eventType", "eventVersion", "userId", "studentNumber",
                     "invitationCode", "institutionalEmail", "batchId", "courseCohortId", "rosterEntryId",
-                    "occurredAt", "expiresAt");
+                    "occurredAt", "expiresAt", "mailQueued");
             if (i == 1) {
                 assertThat(fieldNames(payload.path("entries").get(0)))
-                        .containsExactlyInAnyOrder("roster_entry_id", "kind", "reason", "expires_at");
+                        .containsExactlyInAnyOrder("roster_entry_id", "kind", "reason", "expires_at", "mail_queued");
             }
         }
     }
