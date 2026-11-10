@@ -41,6 +41,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -657,12 +658,72 @@ class AuditControllerIT extends AbstractIntegrationTest {
         long total = json.readTree(getPlatform("?size=100").body()).get("total").asLong();
 
         for (String sort : new String[] {"changed_at,asc", "actor,asc", "actor,desc", "entity,asc",
-            "subject,asc", "subject,desc"}) {
+            "subject,asc", "subject,desc", "action,asc", "action,desc"}) {
             HttpResponse<String> response = getPlatform("?size=100&sort=" + sort);
 
             assertThat(response.statusCode()).as(sort).isEqualTo(200);
             // The order never changes what matches.
             assertThat(json.readTree(response.body()).get("total").asLong()).as(sort).isEqualTo(total);
+        }
+    }
+
+    @Test
+    void every_entry_names_its_action() throws Exception {
+        // Newest first: the two role changes, then the state the row was created with.
+        assertThat(actions(entries("?entity_id=" + target)))
+                .containsExactly("ROLE_CHANGED", "ROLE_CHANGED", "CREATED");
+    }
+
+    @Test
+    void sort_by_action_orders_the_whole_log_by_what_each_entry_did() throws Exception {
+        String log = "?entity_id=" + target + "&sort=action,";
+
+        assertThat(actions(entries(log + "asc"))).containsExactly("CREATED", "ROLE_CHANGED", "ROLE_CHANGED");
+        List<JsonNode> descending = entries(log + "desc");
+        assertThat(actions(descending)).containsExactly("ROLE_CHANGED", "ROLE_CHANGED", "CREATED");
+        // Equal actions keep the newest first: the current state before the archived one.
+        assertThat(descending.get(0).get("current").asBoolean()).isTrue();
+    }
+
+    @Test
+    void sort_by_action_compares_an_entry_with_a_previous_state_the_filters_leave_out() throws Exception {
+        UUID writer = persistActive(Role.ADMIN);
+        UUID promoted = persistActive(Role.STUDENT);
+        UUID removed = persistActive(Role.STUDENT);
+        authenticate(new GatewayPrincipal("user", writer, null));
+        changeRole(promoted, Role.PROFESSOR);
+        transactions.executeWithoutResult(status -> {
+            User managed = users.findById(removed).orElseThrow();
+            managed.deactivate();
+            users.saveAndFlush(managed);
+        });
+        // Only the two states the writer wrote match; the states they are compared with, which
+        // nobody wrote, do not. Left out of the comparison too, both would read as creations.
+        String log = "?actor=" + writer + "&sort=action,";
+
+        List<JsonNode> ascending = entries(log + "asc");
+        assertThat(actions(ascending)).containsExactly("REMOVED", "ROLE_CHANGED");
+        assertThat(entityIds(ascending)).containsExactly(removed.toString(), promoted.toString());
+        assertThat(entityIds(entries(log + "desc"))).containsExactly(promoted.toString(), removed.toString());
+    }
+
+    @Test
+    void the_order_by_action_agrees_with_the_action_every_entry_names() throws Exception {
+        insertServiceClientHistory();
+        // The order is decided in SQL and the name in the service: over every kind of entity
+        // the log holds, in both scopes, the names must come out in order.
+        for (String direction : new String[] {"asc", "desc"}) {
+            String query = "?size=100&sort=action," + direction;
+            for (HttpResponse<String> response : List.of(get(query, admin, "ADMIN"), getPlatform(query))) {
+                assertThat(response.statusCode()).as(query).isEqualTo(200);
+                List<JsonNode> page = new ArrayList<>();
+                json.readTree(response.body()).get("items").forEach(page::add);
+                List<String> named = actions(page);
+
+                assertThat(named).as(query).isNotEmpty();
+                assertThat(named).as(query).isSortedAccordingTo("asc".equals(direction)
+                        ? Comparator.naturalOrder() : Comparator.reverseOrder());
+            }
         }
     }
 
@@ -687,7 +748,7 @@ class AuditControllerIT extends AbstractIntegrationTest {
 
     @Test
     void an_unknown_sort_field_or_direction_is_a_validation_error_never_ignored() throws Exception {
-        for (String sort : new String[] {"action,asc", "nope,desc", "actor,sideways", "actor,asc,entity"}) {
+        for (String sort : new String[] {"nope,desc", "actor,sideways", "actor,asc,entity"}) {
             HttpResponse<String> response = get("?sort=" + sort, admin, "ADMIN");
 
             assertThat(response.statusCode()).as(sort).isEqualTo(400);
@@ -703,6 +764,10 @@ class AuditControllerIT extends AbstractIntegrationTest {
 
     private List<String> versions(List<JsonNode> entries) {
         return entries.stream().map(entry -> entry.get("version").asText()).toList();
+    }
+
+    private List<String> actions(List<JsonNode> entries) {
+        return entries.stream().map(entry -> entry.get("action").asText()).toList();
     }
 
     private List<String> actors(List<JsonNode> entries) {

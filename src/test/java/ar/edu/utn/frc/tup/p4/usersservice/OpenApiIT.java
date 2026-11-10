@@ -236,7 +236,7 @@ class OpenApiIT extends AbstractIntegrationTest {
         assertThat(declared).isEqualTo(1);
         assertThat(sort.path("schema").path("type").asText()).isEqualTo("string");
         assertThat(sort.path("description").asText())
-                .contains("changed_at", "actor", "entity", "subject", "asc|desc");
+                .contains("changed_at", "actor", "action", "entity", "subject", "asc|desc");
     }
 
     @Test

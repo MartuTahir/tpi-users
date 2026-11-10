@@ -67,6 +67,13 @@ final class AuditSource<H extends AuditRecord, E extends BaseAuditableEntity> {
     }
 
     /**
+     * @return the snapshot keys of the kind, which are the names of its columns in both tables
+     */
+    List<String> snapshotColumns() {
+        return historyColumns.names();
+    }
+
+    /**
      * Adds to {@code into} the newest entries that match, history and current
      * rows alike, up to the window.
      *
@@ -106,14 +113,14 @@ final class AuditSource<H extends AuditRecord, E extends BaseAuditableEntity> {
         return new AuditEntryResponse(
                 kind, row.getEntityId(), row.getVersion(), row.getUpdatedAt(),
                 row.getLastUpdatedUser(), row.getLastUpdatedService(), row.getLastUpdatedTraceId(),
-                historyColumns.of(row), false, null);
+                historyColumns.of(row), false, null, null);
     }
 
     private AuditEntryResponse current(E row) {
         return new AuditEntryResponse(
                 kind, row.getId(), null, row.getUpdatedAt(),
                 row.getLastUpdatedUser(), row.getLastUpdatedService(), row.getLastUpdatedTraceId(),
-                currentColumns.of(row), true, null);
+                currentColumns.of(row), true, null, null);
     }
 
     /**
@@ -121,19 +128,21 @@ final class AuditSource<H extends AuditRecord, E extends BaseAuditableEntity> {
      * state the same row had just before.
      *
      * @param entry an entry of this kind
-     * @return the entry with its changed columns, or unchanged when the row
-     *         has no earlier state
+     * @return the entry with its changed columns, null when the row has no
+     *         earlier state, and the action those columns read as
      */
     AuditEntryResponse withChangedFields(AuditEntryResponse entry) {
         Optional<H> before = entry.current()
                 ? history.findFirstByEntityIdOrderByVersionDesc(entry.entityId())
                 : history.findFirstByEntityIdAndVersionLessThanOrderByVersionDesc(
                         entry.entityId(), entry.version());
-        return before
-                .map(row -> new AuditEntryResponse(entry.entityType(), entry.entityId(), entry.version(),
-                        entry.changedAt(), entry.actorUser(), entry.actorService(), entry.traceId(),
-                        entry.snapshot(), entry.current(), changed(historyColumns.of(row), entry.snapshot())))
-                .orElse(entry);
+        List<String> changedFields = before
+                .map(row -> changed(historyColumns.of(row), entry.snapshot()))
+                .orElse(null);
+        return new AuditEntryResponse(entry.entityType(), entry.entityId(), entry.version(),
+                entry.changedAt(), entry.actorUser(), entry.actorService(), entry.traceId(),
+                entry.snapshot(), entry.current(), changedFields,
+                AuditAction.of(kind, entry.snapshot(), changedFields));
     }
 
     private static List<String> changed(Map<String, Object> before, Map<String, Object> after) {

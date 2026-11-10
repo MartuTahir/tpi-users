@@ -5,9 +5,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Columns the audit log can be ordered by. Each one is something the service
- * stores; the kind of event is not among them because it is read from
- * {@code changed_fields} and has no stored name.
+ * Columns the audit log can be ordered by, one per column of the screen.
  */
 public enum AuditSortField {
 
@@ -16,6 +14,9 @@ public enum AuditSortField {
 
     /** Who wrote the state: the person's names, else the service name. */
     ACTOR("actor"),
+
+    /** What the entry did, by the name of its {@link AuditAction}. */
+    ACTION("action"),
 
     /** Kind of audited entity, by its {@link AuditEntityType} name. */
     ENTITY("entity"),

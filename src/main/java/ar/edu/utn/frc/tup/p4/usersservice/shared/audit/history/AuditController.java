@@ -84,8 +84,8 @@ public class AuditController {
                                schema = @Schema(type = "string", format = "uuid")),
                        @Parameter(name = "sort", in = ParameterIn.QUERY, example = "actor,asc",
                                description = "Order of the log, `<field>,<asc|desc>`; the direction "
-                                       + "defaults to `asc`. Fields: `changed_at`, `actor`, `entity`, "
-                                       + "`subject`. Omit it for `changed_at,desc`. An unknown field or "
+                                       + "defaults to `asc`. Fields: `changed_at`, `actor`, `action`, "
+                                       + "`entity`, `subject`. Omit it for `changed_at,desc`. An unknown field or "
                                        + "direction is a 400.",
                                schema = @Schema(type = "string"))
                },
@@ -107,16 +107,22 @@ public class AuditController {
 
                         `sort` is `<field>,<asc|desc>` and orders every matching entry before the
                         page is cut. Fields: `changed_at`, `actor` (the names of the person, else
-                        the service name), `entity` (the kind) and `subject` (the record by its
-                        readable field: names or email of an account, email of an invitation,
-                        a whitelist entry or a request, client id, Git user name). Entries
-                        without a value go last; equal values keep the newest first. Without
-                        `sort` the log is `changed_at,desc`. The kind of event is not a field:
-                        it is read from `changed_fields` and is not stored.""")
+                        the service name), `action` (the name in the `action` field), `entity`
+                        (the kind) and `subject` (the record by its readable field: names or
+                        email of an account, email of an invitation, a whitelist entry or a
+                        request, client id, Git user name). Entries without a value go last;
+                        equal values keep the newest first. Without `sort` the log is
+                        `changed_at,desc`.
+
+                        `action` names what the entry did, read from `changed_fields`:
+                        `CREATED` (first state), `REMOVED` / `RESTORED` (`deleted_at` set or
+                        cleared), `ROLE_CHANGED` (role of an account), `STATUS_CHANGED` (state
+                        of an account, an invitation or a request), `UNCHANGED` (no shown
+                        column changed) and `UPDATED` (anything else).""")
     @ApiResponse(responseCode = "200", description = """
             Page with `items`, `page`, `size` and `total`. Each item contains `entity_type`,
             `entity_id`, `version`, `changed_at`, `actor_user`, `actor_service`, `trace_id`,
-            `snapshot`, `current` and `changed_fields`.""")
+            `snapshot`, `current`, `changed_fields` and `action`.""")
     @ApiResponse(responseCode = "400",
                  description = "`type`: `validation`. Bad paging, date range or `sort`.")
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. The caller is not ADMIN.")

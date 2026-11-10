@@ -23,8 +23,18 @@ newest entry, the state it has now (`current: true`, `version: null`).
 - `actor_user` / `actor_service` / `trace_id` / `changed_at` say **who wrote that state and when**.
   So the change from one state to the next is attributed by the entry of the **newer** state.
 - `changed_fields` lists the snapshot columns whose value differs from the previous state of the
-  same row, and is `null` for the first state of a row. The action itself (a role change, a
-  deactivation) is read from those fields; it is not stored as a name.
+  same row, and is `null` for the first state of a row.
+- `action` names what the entry did. It is not stored: the service reads it from `changed_fields`
+  (`AuditAction`), so every client names an entry the same way. First rule that matches:
+
+  | `action` | When |
+  |---|---|
+  | `CREATED` | The first state of the row (`changed_fields` is `null`). |
+  | `REMOVED` / `RESTORED` | `deleted_at` changed: set, or cleared. |
+  | `ROLE_CHANGED` | `role` of a `USER` changed. |
+  | `STATUS_CHANGED` | The state changed: `account_status` of a `USER`, `state` of a `STAFF_INVITATION`, `status` of a `WHITELIST_REQUEST`. |
+  | `UNCHANGED` | A write that changed none of the columns the log shows. |
+  | `UPDATED` | Anything else. |
 - A row that was never updated has a single entry: its current state, with its creator.
 - A logically deleted row is included: its current entry carries `deleted_at` and who deleted it.
 - Two changes inside one transaction are archived once, so they read as one.
@@ -38,6 +48,7 @@ newest entry, the state it has now (`current: true`, `version: null`).
   |---|---|
   | `changed_at` | The instant the state was written. |
   | `actor` | The names of the person who wrote the state, else the service name. Never the id. |
+  | `action` | The name in the `action` field (`CREATED` … `UPDATED`). |
   | `entity` | The kind, by its name (`GIT_PROVIDER_LINK` … `WHITELIST_REQUEST`). |
   | `subject` | The record by its readable field: the names of an account (else its email), the email of a whitelist entry or a staff invitation, the requested email of a request, the client id of a service client, the user name of a Git link. |
 
@@ -125,14 +136,14 @@ queryable store for them exists.
 - The audit events above are Kafka-only: this service does not offer a way to query them. A
   queryable table of audit events for the actions that have no table behind them is a possible
   follow-up.
-- `/admin/audit` infers the action from `changed_fields`; it does not store a name for it. That is
-  why `sort` has no `action` field: the name of an action (created, role changed, removed) is
-  decided by the client from `changed_fields`, and `changed_fields` is computed for the entries of
-  the page only, by comparing each one with the previous state of its row. Ordering the whole log by
-  it needs the service to own that classification and expose it; until then `sort=action` is a 400.
+- `/admin/audit` infers the action from `changed_fields`; it does not store a name for it. The
+  rules live twice: in `AuditAction.of`, for the `action` field of an entry, and in SQL in
+  `AuditSortedReader`, to order the whole log by it. `AuditControllerIT` pins that both agree; a
+  new rule goes in both.
 - Any order other than newest first is resolved by one query over every audited table
   (`AuditSortedReader`), with no index behind the names. It reads the whole filtered log on each
-  request, which is fine for the size of this history and worth revisiting if it grows.
+  request, and `sort=action` also compares every state of every row with the one before it. That
+  is fine for the size of this history and worth revisiting if it grows.
 - The refusal that sets a login lock does a database lookup, a transaction and an outbox insert when
   the address has an account, and none of that when it has not. The answer is the same
   `too-many-attempts` for both, so the difference is only in timing, and only once per lock.

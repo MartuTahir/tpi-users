@@ -25,6 +25,7 @@ class AuditSortTest {
     void a_field_and_a_direction_are_read() {
         assertThat(AuditSort.parse("actor,asc")).isEqualTo(new AuditSort(AuditSortField.ACTOR, true));
         assertThat(AuditSort.parse("subject,desc")).isEqualTo(new AuditSort(AuditSortField.SUBJECT, false));
+        assertThat(AuditSort.parse("action,desc")).isEqualTo(new AuditSort(AuditSortField.ACTION, false));
         assertThat(AuditSort.parse("entity, DESC")).isEqualTo(new AuditSort(AuditSortField.ENTITY, false));
         assertThat(AuditSort.parse("changed_at,asc").isNewestFirst()).isFalse();
         assertThat(AuditSort.parse("changed_at,desc").isNewestFirst()).isTrue();
@@ -36,8 +37,7 @@ class AuditSortTest {
     }
 
     @ParameterizedTest
-    // `action` is a column of the screen, but the service stores no name for it.
-    @ValueSource(strings = {"action,asc", "nope", "ACTOR,asc", "updatedAt,desc", ",asc",
+    @ValueSource(strings = {"nope", "ACTOR,asc", "updatedAt,desc", ",asc",
         "actor,sideways", "actor,", "actor,asc,entity", "actor,asc,desc"})
     void an_unknown_field_or_direction_is_a_validation_error_never_ignored(String raw) {
         assertThatThrownBy(() -> AuditSort.parse(raw))

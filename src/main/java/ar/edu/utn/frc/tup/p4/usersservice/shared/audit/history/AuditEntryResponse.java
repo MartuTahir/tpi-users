@@ -25,8 +25,9 @@ import java.util.UUID;
  * @param changedFields names of the snapshot columns whose value differs from
  *                   the previous state of the same row, {@code null} when
  *                   there is no previous state (the row's first state)
+ * @param action     what the entry did, read from the columns it changed
  */
-// 10-component record: checkstyle requires one @param per component, which
+// 11-component record: checkstyle requires one @param per component, which
 // exceeds PMD's 6-line CommentSize cap.
 @SuppressWarnings("PMD.CommentSize")
 public record AuditEntryResponse(@JsonProperty("entity_type") AuditEntityType entityType,
@@ -37,4 +38,5 @@ public record AuditEntryResponse(@JsonProperty("entity_type") AuditEntityType en
                                  @JsonProperty("trace_id") String traceId,
                                  Map<String, Object> snapshot,
                                  boolean current,
-                                 @JsonProperty("changed_fields") List<String> changedFields) { }
+                                 @JsonProperty("changed_fields") List<String> changedFields,
+                                 AuditAction action) { }
