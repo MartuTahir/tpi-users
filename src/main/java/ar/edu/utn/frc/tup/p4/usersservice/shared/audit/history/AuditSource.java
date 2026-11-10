@@ -81,18 +81,39 @@ final class AuditSource<H extends AuditRecord, E extends BaseAuditableEntity> {
             return 0;
         }
         Page<H> past = history.findAll(matching(filter, scoped, organizationId), window);
-        past.forEach(row -> into.add(new AuditEntryResponse(
-                kind, row.getEntityId(), row.getVersion(), row.getUpdatedAt(),
-                row.getLastUpdatedUser(), row.getLastUpdatedService(), row.getLastUpdatedTraceId(),
-                historyColumns.of(row), false, null)));
+        past.forEach(row -> into.add(archived(row)));
 
         CurrentStateReader.Found<E> now = currentState.read(currentType, filter, window.getPageSize(), scoped, organizationId);
-        now.rows().forEach(row -> into.add(new AuditEntryResponse(
-                kind, row.getId(), null, row.getUpdatedAt(),
-                row.getLastUpdatedUser(), row.getLastUpdatedService(), row.getLastUpdatedTraceId(),
-                currentColumns.of(row), true, null)));
+        now.rows().forEach(row -> into.add(current(row)));
 
         return past.getTotalElements() + now.total();
+    }
+
+    /**
+     * Reads one entry by its identity, as a search ordered by the database finds it.
+     *
+     * @param entityId id of the audited row
+     * @param version history version, or null for the current state of the row
+     * @return the entry, empty when the row is not there
+     */
+    Optional<AuditEntryResponse> entry(UUID entityId, Long version) {
+        return version == null
+                ? currentState.find(currentType, entityId).map(this::current)
+                : history.findById(version).map(this::archived);
+    }
+
+    private AuditEntryResponse archived(H row) {
+        return new AuditEntryResponse(
+                kind, row.getEntityId(), row.getVersion(), row.getUpdatedAt(),
+                row.getLastUpdatedUser(), row.getLastUpdatedService(), row.getLastUpdatedTraceId(),
+                historyColumns.of(row), false, null);
+    }
+
+    private AuditEntryResponse current(E row) {
+        return new AuditEntryResponse(
+                kind, row.getId(), null, row.getUpdatedAt(),
+                row.getLastUpdatedUser(), row.getLastUpdatedService(), row.getLastUpdatedTraceId(),
+                currentColumns.of(row), true, null);
     }
 
     /**

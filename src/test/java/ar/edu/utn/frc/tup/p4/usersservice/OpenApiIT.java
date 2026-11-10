@@ -220,6 +220,26 @@ class OpenApiIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void audit_documents_the_sort_parameter_with_its_fields() throws Exception {
+        JsonNode parameters = JSON.readTree(get(SPEC).body())
+                .path("paths").path("/api/users/admin/audit").path("get").path("parameters");
+
+        JsonNode sort = null;
+        int declared = 0;
+        for (JsonNode parameter : parameters) {
+            if ("sort".equals(parameter.path("name").asText())) {
+                sort = parameter;
+                declared++;
+            }
+        }
+        // Once: the paging resolver also knows a `sort`, and it must not shadow this one.
+        assertThat(declared).isEqualTo(1);
+        assertThat(sort.path("schema").path("type").asText()).isEqualTo("string");
+        assertThat(sort.path("description").asText())
+                .contains("changed_at", "actor", "entity", "subject", "asc|desc");
+    }
+
+    @Test
     void el_spec_no_se_sirve_fuera_del_prefijo_publico() throws Exception {
         // La razon de todo el diseño: el gateway solo deja pasar sin JWT lo que
         // matchea /api/*/public/**, y nginx solo proxea /api/. Si el spec deja

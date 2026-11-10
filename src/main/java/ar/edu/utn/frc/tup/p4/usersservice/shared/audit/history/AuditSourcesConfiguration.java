@@ -14,7 +14,7 @@ import org.springframework.context.annotation.Configuration;
 /**
  * The kinds of entity the audit log covers, one {@link AuditSource} each. A new
  * kind needs its history table, its entity and its two column lists in
- * {@link AuditSnapshots}, and a bean here.
+ * {@link AuditSnapshots}, its tables in {@link AuditSortedReader}, and a bean here.
  */
 @Configuration(proxyBeanMethods = false)
 @SuppressWarnings("PMD.CommentSize")

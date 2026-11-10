@@ -30,6 +30,22 @@ newest entry, the state it has now (`current: true`, `version: null`).
 - Two changes inside one transaction are archived once, so they read as one.
 - Kinds (`entity` filter): `USER`, `WHITELIST_ENTRY`, `WHITELIST_REQUEST`, `SERVICE_CLIENT`,
   `GIT_PROVIDER_LINK`, `PLATFORM_SETTINGS`, `LEGAL_SETTINGS`, `STAFF_INVITATION`.
+- `sort=<field>,<asc|desc>` orders **every** matching entry before the page is cut, so it combines
+  with the filters and with paging. Without it the log is `changed_at,desc`. The direction may be
+  left out (`asc`). An unknown field or direction is a 400, never ignored.
+
+  | Field | Orders by |
+  |---|---|
+  | `changed_at` | The instant the state was written. |
+  | `actor` | The names of the person who wrote the state, else the service name. Never the id. |
+  | `entity` | The kind, by its name (`GIT_PROVIDER_LINK` … `WHITELIST_REQUEST`). |
+  | `subject` | The record by its readable field: the names of an account (else its email), the email of a whitelist entry or a staff invitation, the requested email of a request, the client id of a service client, the user name of a Git link. |
+
+  Entries without a value (no actor, the single settings rows as a subject) go last in either
+  direction. Equal values keep the newest first and then the row id, so an entry does not change
+  page between two requests. Names are compared with the collation of the database
+  (`utf8mb4_0900_ai_ci`: no case, no accents). The limit `(page + 1) * size <= 10000` applies to
+  every order.
 - Snapshots show only the columns of `AuditSnapshots`, once for history rows and once for current
   rows (a test pins that both lists match). They never show a password hash, a TOTP secret, a
   service-client secret or an invitation token hash.
@@ -109,7 +125,14 @@ queryable store for them exists.
 - The audit events above are Kafka-only: this service does not offer a way to query them. A
   queryable table of audit events for the actions that have no table behind them is a possible
   follow-up.
-- `/admin/audit` infers the action from `changed_fields`; it does not store a name for it.
+- `/admin/audit` infers the action from `changed_fields`; it does not store a name for it. That is
+  why `sort` has no `action` field: the name of an action (created, role changed, removed) is
+  decided by the client from `changed_fields`, and `changed_fields` is computed for the entries of
+  the page only, by comparing each one with the previous state of its row. Ordering the whole log by
+  it needs the service to own that classification and expose it; until then `sort=action` is a 400.
+- Any order other than newest first is resolved by one query over every audited table
+  (`AuditSortedReader`), with no index behind the names. It reads the whole filtered log on each
+  request, which is fine for the size of this history and worth revisiting if it grows.
 - The refusal that sets a login lock does a database lookup, a transaction and an outbox insert when
   the address has an account, and none of that when it has not. The answer is the same
   `too-many-attempts` for both, so the difference is only in timing, and only once per lock.

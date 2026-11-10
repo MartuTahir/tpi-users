@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -75,6 +76,18 @@ public class CurrentStateReader {
         long total = entityManager.createQuery(countQuery).getSingleResult();
 
         return new Found<>(rows, total);
+    }
+
+    /**
+     * Reads the current row of an audited table by its id, deleted or not.
+     *
+     * @param type the audited entity
+     * @param id id of the row
+     * @param <E> the audited entity type
+     * @return the row, empty when there is none
+     */
+    public <E extends BaseAuditableEntity> Optional<E> find(Class<E> type, UUID id) {
+        return Optional.ofNullable(entityManager.find(type, id));
     }
 
     private Predicate[] predicates(CriteriaBuilder builder, Root<?> root, AuditFilter filter,
