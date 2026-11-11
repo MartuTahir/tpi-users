@@ -33,6 +33,7 @@ import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -133,6 +134,12 @@ public class RegistrationService {
     /** Runs the activation transaction once the roster lookup is done. */
     private final TransactionTemplate tx;
 
+    /**
+     * Runs each registration attempt in a transaction of its own, even if a caller already has one open:
+     * a deadlock rolls back only that attempt, so the retry never runs inside a doomed outer transaction.
+     */
+    private final TransactionTemplate attemptTx;
+
     /** Reads the slug when an activation link is sent from a user row. */
     @Autowired
     private OrganizationRepository organizationRepository;
@@ -196,6 +203,8 @@ public class RegistrationService {
         this.emailScopeGuard = scopeGuard;
         this.dynamicParameters = dynamicParametersCache;
         this.tx = new TransactionTemplate(transactionManager);
+        this.attemptTx = new TransactionTemplate(transactionManager);
+        this.attemptTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.userUpserted = userUpsertedPublisher;
     }
 
@@ -244,7 +253,7 @@ public class RegistrationService {
                                 String password, String invitationCode, String termsVersion, UUID organizationId) {
         for (int attempt = 1; ; attempt++) {
             try {
-                tx.executeWithoutResult(status -> registerStudentOnce(firstNames, lastNames, legajo, email,
+                attemptTx.executeWithoutResult(status -> registerStudentOnce(firstNames, lastNames, legajo, email,
                         password, invitationCode, termsVersion, organizationId));
                 return;
             } catch (CannotAcquireLockException lost) {
@@ -253,9 +262,12 @@ public class RegistrationService {
                 // again lets it see what the winner committed: a taken legajo or e-mail answers its own
                 // conflict, and an unrelated registration simply goes through. A lock wait timeout is not
                 // retried: the caller has already waited long enough.
-                if (!isDeadlock(lost) || attempt >= REGISTRATION_ATTEMPTS) {
+                boolean deadlock = isDeadlock(lost);
+                if (!deadlock || attempt >= REGISTRATION_ATTEMPTS) {
+                    LOG.warn("Student registration gave up on attempt {}: deadlock={}", attempt, deadlock);
                     throw ApiException.conflict("The registration could not be completed. Try again.");
                 }
+                LOG.warn("Student registration lost a deadlock on attempt {}; starting it again", attempt);
             }
         }
     }
