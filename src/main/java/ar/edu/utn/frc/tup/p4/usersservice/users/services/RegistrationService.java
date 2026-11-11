@@ -252,8 +252,10 @@ public class RegistrationService {
         if (proof.membershipIn(organizationId) != RosterMembership.MEMBER) {
             throw ApiException.invalidInvitation();
         }
-        emailScopeGuard.assertAvailable(organizationId, u.getEmail(), u.getId());
         try {
+            // Inside the try on purpose: the probe takes a next-key lock on the e-mail index, so MySQL can
+            // pick this transaction as the deadlock victim here as well as at the insert below.
+            emailScopeGuard.assertAvailable(organizationId, u.getEmail(), u.getId());
             repo.saveAndFlush(u);
             initialPacks.forNewAccount(u.getId(), u.getOrganizationId(), u.getRole());
         } catch (DataIntegrityViolationException raced) {
@@ -262,8 +264,8 @@ public class RegistrationService {
             // generic handler would answer `duplicate-email` for both.
             throw registrationConflict(raced);
         } catch (CannotAcquireLockException raced) {
-            // Concurrent inserts that contend on the organization-scoped
-            // legajo index can be selected as a deadlock victim by MySQL.
+            // Concurrent registrations that contend on the organization-scoped
+            // legajo index or on the e-mail probe can be selected as a deadlock victim by MySQL.
             throw ApiException.duplicateLegajo();
         }
         termsLog.recordSignUp(u);
