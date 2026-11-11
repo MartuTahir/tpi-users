@@ -67,7 +67,9 @@ class AdminEmergencyRecoveryStartupIT extends AbstractIntegrationTest {
                 "--users.kafka.listener-auto-startup=true", "--users.courses.reconcile-enabled=true",
                 "--users.whitelist.requests.expiration-job-enabled=true", "--users.login-history.purge-enabled=true",
                 "--app.geo.auto-download=true", "--eureka.client.enabled=true",
-                "--users.assets.enabled=true", "--users.assets.sweep-enabled=true"))
+                "--users.assets.enabled=true", "--users.assets.sweep-enabled=true",
+                "--users.organizations.status-reconciliation.enabled=true",
+                "--users.terms.activation-job-enabled=true", "--users.outbox.purge.enabled=true"))
                 .hasStackTraceContaining("interactive console");
         assertThat(started.get()).isNotNull().satisfies(context -> assertThat(context.isActive()).isFalse());
         assertThat(inspectedBeforeRunners).isTrue();
