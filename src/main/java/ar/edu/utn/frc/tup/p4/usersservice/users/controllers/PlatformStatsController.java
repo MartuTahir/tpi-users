@@ -4,8 +4,6 @@ import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminStatsResponse;
-import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PlatformPermissionCheck;
-import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.AdminStatsService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -33,16 +31,9 @@ public class PlatformStatsController {
     /** Aggregate reads. */
     private final AdminStatsService service;
 
-    /** Keeps the route to platform accounts, whatever the authorization mode. */
-    private final PlatformPermissionCheck platformOnly;
-
-    /**
-     * @param statsService aggregate reads
-     * @param platformPermissionCheck keeps the route to platform accounts
-     */
-    public PlatformStatsController(AdminStatsService statsService, PlatformPermissionCheck platformPermissionCheck) {
+    /** @param statsService aggregate reads */
+    public PlatformStatsController(AdminStatsService statsService) {
         service = statsService;
-        platformOnly = platformPermissionCheck;
     }
 
     /**
@@ -51,7 +42,7 @@ public class PlatformStatsController {
      * @return counts only, across every organization
      */
     @GetMapping
-    @RequirePermission(value = UsersPermissions.PLATFORM_USER_STATS_READ, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = "platform.user-stats.read", legacyRoles = {"ADMIN"})
     @Operation(summary = "Platform-wide user statistics (platform.user-stats.read)", description = """
             Same response as `GET /admin/stats`, but counting the accounts of every organization.
             Requires `platform.user-stats.read` in a platform session (no organization). A session of an
@@ -65,8 +56,6 @@ public class PlatformStatsController {
             schema = @Schema(type = "string", format = "date-time"))
     public AdminStatsResponse stats(@AuthenticationPrincipal GatewayPrincipal principal,
                                     @RequestParam MultiValueMap<String, String> parameters) {
-        // The legacy role alone would let an organization ADMIN through and answer with its own organization.
-        platformOnly.require(UsersPermissions.PLATFORM_USER_STATS_READ);
         return service.stats(principal.id(), principal.organizationId(), parameters);
     }
 }
