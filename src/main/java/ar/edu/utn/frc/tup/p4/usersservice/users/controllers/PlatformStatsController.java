@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminStatsResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.AdminStatsService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -42,7 +43,7 @@ public class PlatformStatsController {
      * @return counts only, across every organization
      */
     @GetMapping
-    @RequirePermission(value = "platform.user-stats.read", legacyRoles = {"ADMIN"})
+    @RequirePermission(value = UsersPermissions.PLATFORM_USER_STATS_READ, legacyRoles = {"ADMIN"})
     @Operation(summary = "Platform-wide user statistics (platform.user-stats.read)", description = """
             Same response as `GET /admin/stats`, but counting the accounts of every organization.
             Requires `platform.user-stats.read` in a platform session (no organization). A session of an
@@ -56,6 +57,8 @@ public class PlatformStatsController {
             schema = @Schema(type = "string", format = "date-time"))
     public AdminStatsResponse stats(@AuthenticationPrincipal GatewayPrincipal principal,
                                     @RequestParam MultiValueMap<String, String> parameters) {
-        return service.stats(principal.id(), principal.organizationId(), parameters);
+        // The legacy role alone lets an organization ADMIN past the annotation; the service is what keeps
+        // the route to a platform account holding the code.
+        return service.platformStats(principal.id(), parameters);
     }
 }
