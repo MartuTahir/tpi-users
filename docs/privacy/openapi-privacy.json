@@ -7870,6 +7870,85 @@
           "cookieAuth" : [ ]
         } ]
       }
+    },
+    "/api/users/staff/privacy/people" : {
+      "get" : {
+        "tags" : [ "Privacy: intake" ],
+        "summary" : "Find a person of the organization to log a request received in writing",
+        "description" : "Active members of the caller's organization only. Returns user_id, display_name, masked_email, legajo and role. Every search is logged with its result count.",
+        "operationId" : "search",
+        "parameters" : [ {
+          "name" : "q",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "page",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 0
+          }
+        }, {
+          "name" : "size",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 10
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CollectionPageResponsePersonHit"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
     }
   },
   "components" : {
@@ -8776,6 +8855,26 @@
             "items" : {
               "$ref" : "#/components/schemas/TermBody"
             }
+          }
+        }
+      },
+      "PersonHit" : {
+        "type" : "object",
+        "properties" : {
+          "user_id" : {
+            "type" : "string"
+          },
+          "display_name" : {
+            "type" : "string"
+          },
+          "masked_email" : {
+            "type" : "string"
+          },
+          "legajo" : {
+            "type" : "string"
+          },
+          "role" : {
+            "type" : "string"
           }
         }
       },
