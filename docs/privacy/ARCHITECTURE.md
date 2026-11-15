@@ -72,3 +72,13 @@ in the schema and the enums but no endpoint reaches them yet.
 schemas they use. `PrivacyOpenApiExportIT` fails when it drifts from the running API; after an intended change run
 `mvn -Dtest=PrivacyOpenApiExportIT -DargLine=-Dprivacy.openapi.update=true test` and commit the result. The front
 builds against it.
+
+## People search for the staff intake
+
+`GET /api/users/staff/privacy/people?q=&page=&size=` (`privacy.people.PeopleSearchService`) lets whoever
+holds `users.data-requests.intake` find the person a request received in writing is about. Only ACTIVE
+(not deactivated, not anonymized) members of the caller's own organization are returned, found by part of
+the first name, last name or e-mail, or by exact legajo (`q` has 2 to 60 characters, otherwise 400; 60
+searches per caller per minute, otherwise 429). Each hit has only `user_id`, `display_name`, `masked_email`
+(`j***@frc.utn.edu.ar`), `legajo` and `role`. Every search writes a `PEOPLE_SEARCH` entry in
+`privacy_access_log` holding just the result count (`count=N`), never the text searched.
