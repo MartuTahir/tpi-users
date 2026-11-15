@@ -83,6 +83,38 @@ class AdminStatsServiceTest {
     }
 
     @Test
+    void the_platform_route_counts_every_organization_for_a_platform_account_with_the_code() {
+        holding(null, UsersPermissions.PLATFORM_USER_STATS_READ);
+        emptyCounts();
+
+        service.platformStats(ACTOR, new LinkedMultiValueMap<>());
+
+        verify(counts).countByRole(isNull());
+        verify(counts).countActiveWindows(any(), any(), any(), isNull());
+        verify(permissions, org.mockito.Mockito.times(1)).snapshot(ACTOR);
+    }
+
+    @Test
+    void the_platform_route_denies_an_organization_session_whatever_it_holds() {
+        holding(ORGANIZATION, UsersPermissions.STATS_READ, UsersPermissions.PLATFORM_USER_STATS_READ);
+
+        assertThatThrownBy(() -> service.platformStats(ACTOR, new LinkedMultiValueMap<>()))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        verify(counts, org.mockito.Mockito.never()).countByRole(any());
+    }
+
+    @Test
+    void the_platform_route_denies_a_platform_account_without_the_code() {
+        holding(null, UsersPermissions.STATS_READ);
+
+        assertThatThrownBy(() -> service.platformStats(ACTOR, new LinkedMultiValueMap<>()))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+        verify(counts, org.mockito.Mockito.never()).countByRole(any());
+    }
+
+    @Test
     void an_organization_reader_under_another_organization_gets_not_found() {
         holding(ORGANIZATION, UsersPermissions.STATS_READ);
 

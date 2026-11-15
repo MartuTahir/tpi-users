@@ -26,8 +26,10 @@ before allocating each new version.
 | `V180` | Permissions front | Rename the LLM calibration person permission and preserve existing pack and grant assignments |
 | `V181` | PR #120 integration | Add parsed browser and operating-system families and backfill login history for new-device detection |
 | `V182` | Permissions front | Add Course attendance and Sandbox permissions to the factory packs |
-| `V223`–`V227` | Privacy (ARCO) | Hash-chained audit tables with triggers (V223), data catalog and expected services (V224), privacy profiles, retention floors and templates, business calendar (V225), data requests, tasks, retired legajos and the anonymization columns (V226), held events and privacy elevations (V227) |
-| `V228` onward | Available | Check `origin/develop` and open PRs before allocating a version |
+| `V223`–`V226` | Privacy (ARCO) | Hash-chained audit tables with triggers (V223), data catalog and expected services (V224), privacy profiles, retention floors and templates, business calendar (V225), data requests, tasks, retired legajos and the anonymization columns (V226) |
+| `V235` | develop (gestor theoretical question bank) | Gestor permissions; privacy migrations after V226 start at V236 |
+| `V236` | Privacy (ARCO) | Held events and privacy elevations (V236) |
+| `V237` onward | Available | Check `origin/develop` and open PRs before allocating a version |
 
 Do not backfill an organization into existing rows. A `NULL organization_id`
 identifies a platform account; the initial `tup` organization is seeded by

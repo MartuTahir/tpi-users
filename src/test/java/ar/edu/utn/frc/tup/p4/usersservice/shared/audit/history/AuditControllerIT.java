@@ -41,6 +41,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -578,6 +579,285 @@ class AuditControllerIT extends AbstractIntegrationTest {
         assertThat(archived.get("state").asText()).isEqualTo("ISSUED");
         assertThat(current.get("snapshot").get("state").asText()).isEqualTo("REVOKED");
         assertThat(strings(current.get("changed_fields"))).containsExactlyInAnyOrder("state", "revoked_at");
+    }
+
+    @Test
+    void sort_by_changed_at_ascending_returns_the_oldest_change_first() throws Exception {
+        List<String> newestFirst = versions(entries("?entity_id=" + target));
+        List<String> oldestFirst = versions(entries("?entity_id=" + target + "&sort=changed_at,asc"));
+
+        assertThat(newestFirst).hasSize(3);
+        assertThat(oldestFirst).containsExactlyElementsOf(newestFirst.reversed());
+        // The state the row has now is the last one written.
+        assertThat(oldestFirst.get(2)).isEqualTo("null");
+        // An explicit default is the default.
+        assertThat(versions(entries("?entity_id=" + target + "&sort=changed_at,desc")))
+                .containsExactlyElementsOf(newestFirst);
+    }
+
+    @Test
+    void sort_by_actor_orders_the_whole_log_by_name_not_only_the_page() throws Exception {
+        // Names, not ids: an accent sorts with its letter, as the screen reads it.
+        UUID zulema = persistNamed("Zulema", "Actor");
+        UUID alvaro = persistNamed("Álvaro", "Actor");
+        UUID subject = persistActive(Role.STUDENT);
+        authenticate(new GatewayPrincipal("user", zulema, null));
+        changeRole(subject, Role.PROFESSOR);
+        authenticate(new GatewayPrincipal("user", alvaro, null));
+        changeRole(subject, Role.STUDENT);
+        String log = "?entity_id=" + subject;
+
+        // Zulema wrote the archived PROFESSOR state, Alvaro the current one, nobody the first.
+        assertThat(actors(entries(log + "&sort=actor,asc")))
+                .containsExactly(alvaro.toString(), zulema.toString(), "null");
+        // An entry without an actor goes last in either direction.
+        assertThat(actors(entries(log + "&sort=actor,desc")))
+                .containsExactly(zulema.toString(), alvaro.toString(), "null");
+
+        // The order is applied before paging: each page continues the previous one.
+        JsonNode second = json.readTree(get(log + "&sort=actor,asc&size=1&page=1", admin, "ADMIN").body());
+        assertThat(second.get("total").asLong()).isEqualTo(3);
+        assertThat(actors(List.of(second.get("items").get(0)))).containsExactly(zulema.toString());
+        // The entry still says what it changed, as in the default order.
+        assertThat(strings(second.get("items").get(0).get("changed_fields"))).containsExactly("role");
+    }
+
+    @Test
+    void sort_by_subject_orders_by_the_readable_field_of_the_record() throws Exception {
+        UUID writer = persistActive(Role.ADMIN);
+        UUID bruno = persistNamed("Bruno", "Subject");
+        UUID abaco = persistNamed("ábaco", "Subject");
+        authenticate(new GatewayPrincipal("user", writer, null));
+        changeRole(bruno, Role.PROFESSOR);
+        changeRole(abaco, Role.PROFESSOR);
+        // The writer filter combines with the order: only the two states the writer wrote.
+        String log = "?actor=" + writer;
+
+        assertThat(entityIds(entries(log + "&sort=subject,asc")))
+                .containsExactly(abaco.toString(), bruno.toString());
+        assertThat(entityIds(entries(log + "&sort=subject,desc")))
+                .containsExactly(bruno.toString(), abaco.toString());
+    }
+
+    @Test
+    void sort_by_entity_orders_by_kind() throws Exception {
+        insertServiceClientHistory();
+        String kinds = "?entity=USER,SERVICE_CLIENT&size=1&sort=entity,";
+
+        JsonNode first = json.readTree(getPlatform(kinds + "asc").body());
+        JsonNode last = json.readTree(getPlatform(kinds + "desc").body());
+
+        assertThat(first.get("items").get(0).get("entity_type").asText()).isEqualTo("SERVICE_CLIENT");
+        assertThat(last.get("items").get(0).get("entity_type").asText()).isEqualTo("USER");
+        assertThat(first.get("total").asLong()).isEqualTo(last.get("total").asLong()).isGreaterThan(1);
+    }
+
+    @Test
+    void every_sort_reads_every_kind_of_entity() throws Exception {
+        insertServiceClientHistory();
+        long total = json.readTree(getPlatform("?size=100").body()).get("total").asLong();
+
+        for (String sort : new String[] {"changed_at,asc", "actor,asc", "actor,desc", "entity,asc",
+            "subject,asc", "subject,desc", "action,asc", "action,desc"}) {
+            HttpResponse<String> response = getPlatform("?size=100&sort=" + sort);
+
+            assertThat(response.statusCode()).as(sort).isEqualTo(200);
+            // The order never changes what matches.
+            assertThat(json.readTree(response.body()).get("total").asLong()).as(sort).isEqualTo(total);
+        }
+    }
+
+    @Test
+    void every_entry_names_its_action() throws Exception {
+        // Newest first: the two role changes, then the state the row was created with.
+        assertThat(actions(entries("?entity_id=" + target)))
+                .containsExactly("ROLE_CHANGED", "ROLE_CHANGED", "CREATED");
+    }
+
+    @Test
+    void sort_by_action_orders_the_whole_log_by_what_each_entry_did() throws Exception {
+        String log = "?entity_id=" + target + "&sort=action,";
+
+        assertThat(actions(entries(log + "asc"))).containsExactly("CREATED", "ROLE_CHANGED", "ROLE_CHANGED");
+        List<JsonNode> descending = entries(log + "desc");
+        assertThat(actions(descending)).containsExactly("ROLE_CHANGED", "ROLE_CHANGED", "CREATED");
+        // Equal actions keep the newest first: the current state before the archived one.
+        assertThat(descending.get(0).get("current").asBoolean()).isTrue();
+    }
+
+    @Test
+    void sort_by_action_compares_an_entry_with_a_previous_state_the_filters_leave_out() throws Exception {
+        UUID writer = persistActive(Role.ADMIN);
+        UUID promoted = persistActive(Role.STUDENT);
+        UUID removed = persistActive(Role.STUDENT);
+        authenticate(new GatewayPrincipal("user", writer, null));
+        changeRole(promoted, Role.PROFESSOR);
+        transactions.executeWithoutResult(status -> {
+            User managed = users.findById(removed).orElseThrow();
+            managed.deactivate();
+            users.saveAndFlush(managed);
+        });
+        // Only the two states the writer wrote match; the states they are compared with, which
+        // nobody wrote, do not. Left out of the comparison too, both would read as creations.
+        String log = "?actor=" + writer + "&sort=action,";
+
+        List<JsonNode> ascending = entries(log + "asc");
+        assertThat(actions(ascending)).containsExactly("REMOVED", "ROLE_CHANGED");
+        assertThat(entityIds(ascending)).containsExactly(removed.toString(), promoted.toString());
+        assertThat(entityIds(entries(log + "desc"))).containsExactly(promoted.toString(), removed.toString());
+    }
+
+    @Test
+    void the_action_reads_the_same_change_as_changed_fields() throws Exception {
+        insertServiceClientHistory();
+        // The action is named in SQL and changed_fields by the service: over every entry the log
+        // holds, in both scopes and whatever the order, they must tell the same change.
+        for (String query : new String[] {"?size=100", "?size=100&sort=action,asc"}) {
+            for (HttpResponse<String> response : List.of(get(query, admin, "ADMIN"), getPlatform(query))) {
+                assertThat(response.statusCode()).as(query).isEqualTo(200);
+                JsonNode items = json.readTree(response.body()).get("items");
+                assertThat(items).as(query).isNotEmpty();
+                for (JsonNode item : items) {
+                    assertThat(item.get("action").asText()).as(item.toString()).isEqualTo(actionOf(item));
+                }
+            }
+        }
+    }
+
+    @Test
+    void the_order_by_action_agrees_with_the_action_every_entry_names() throws Exception {
+        insertServiceClientHistory();
+        // Over every kind of entity the log holds, in both scopes, the names must come out in order.
+        for (String direction : new String[] {"asc", "desc"}) {
+            String query = "?size=100&sort=action," + direction;
+            for (HttpResponse<String> response : List.of(get(query, admin, "ADMIN"), getPlatform(query))) {
+                assertThat(response.statusCode()).as(query).isEqualTo(200);
+                List<JsonNode> page = new ArrayList<>();
+                json.readTree(response.body()).get("items").forEach(page::add);
+                List<String> named = actions(page);
+
+                assertThat(named).as(query).isNotEmpty();
+                assertThat(named).as(query).isSortedAccordingTo("asc".equals(direction)
+                        ? Comparator.naturalOrder() : Comparator.reverseOrder());
+            }
+        }
+    }
+
+    @Test
+    void a_sorted_search_keeps_the_filters_and_the_organization_scope() throws Exception {
+        String log = "?entity_id=" + target + "&sort=subject,asc";
+
+        assertThat(json.readTree(get(log + "&from=2000-01-01T00:00:00Z", admin, "ADMIN").body())
+                .get("total").asLong()).isEqualTo(3);
+        assertThat(json.readTree(get(log + "&from=2999-01-01T00:00:00Z", admin, "ADMIN").body())
+                .get("total").asLong()).isZero();
+        assertThat(json.readTree(get(log + "&to=2000-01-01T00:00:00Z", admin, "ADMIN").body())
+                .get("total").asLong()).isZero();
+        assertThat(json.readTree(get(log + "&entity=WHITELIST_ENTRY", admin, "ADMIN").body())
+                .get("total").asLong()).isZero();
+        // A platform-only kind stays invisible to an organization, and so does another scope's row.
+        insertServiceClientHistory();
+        assertThat(json.readTree(get("?entity=SERVICE_CLIENT&sort=subject,asc", admin, "ADMIN").body())
+                .get("total").asLong()).isZero();
+        assertThat(json.readTree(getPlatform(log).body()).get("total").asLong()).isZero();
+    }
+
+    @Test
+    void an_unknown_sort_field_or_direction_is_a_validation_error_never_ignored() throws Exception {
+        for (String sort : new String[] {"nope,desc", "actor,sideways", "actor,asc,entity"}) {
+            HttpResponse<String> response = get("?sort=" + sort, admin, "ADMIN");
+
+            assertThat(response.statusCode()).as(sort).isEqualTo(400);
+            assertThat(response.body()).as(sort).contains("validation").contains("sort");
+        }
+    }
+
+    @Test
+    void a_repeated_sort_is_a_validation_error_even_when_its_parts_would_read_as_one_order() throws Exception {
+        for (String query : new String[] {"?sort=actor&sort=desc", "?sort=changed_at&sort=asc",
+            "?sort=actor,asc&sort=actor,asc"}) {
+            HttpResponse<String> response = get(query, admin, "ADMIN");
+
+            assertThat(response.statusCode()).as(query).isEqualTo(400);
+            assertThat(response.body()).as(query).contains("validation").contains("sort");
+        }
+    }
+
+    @Test
+    void an_empty_sort_is_the_default_order_like_an_empty_entity_is_every_kind() throws Exception {
+        assertThat(versions(entries("?entity_id=" + target + "&sort=")))
+                .containsExactlyElementsOf(versions(entries("?entity_id=" + target)));
+    }
+
+    @Test
+    void a_full_sorted_page_brings_every_entry_it_counts() throws Exception {
+        for (int change = 0; change < 6; change++) {
+            changeRole(target, change % 2 == 0 ? Role.PROFESSOR : Role.STUDENT);
+        }
+        // 9 states of one row: the page is read in two queries, and none may be lost on the way.
+        for (String sort : new String[] {"actor,asc", "action,desc", "subject,asc", "changed_at,asc"}) {
+            JsonNode body = json.readTree(get("?entity_id=" + target + "&sort=" + sort, admin, "ADMIN").body());
+
+            assertThat(body.get("total").asLong()).as(sort).isEqualTo(9);
+            assertThat(body.get("items")).as(sort).hasSize(9);
+            Set<String> states = new LinkedHashSet<>();
+            body.get("items").forEach(item -> states.add(item.get("version").asText()));
+            assertThat(states).as(sort).hasSize(9);
+        }
+    }
+
+    @Test
+    void a_sorted_search_keeps_the_read_window() throws Exception {
+        assertThat(get("?sort=actor,asc&page=100&size=100", admin, "ADMIN").statusCode()).isEqualTo(400);
+        assertThat(get("?sort=actor,asc&page=99&size=100", admin, "ADMIN").statusCode()).isEqualTo(200);
+    }
+
+    private List<String> versions(List<JsonNode> entries) {
+        return entries.stream().map(entry -> entry.get("version").asText()).toList();
+    }
+
+    /** The action an entry should name, worked out here from what the entry says it changed. */
+    private String actionOf(JsonNode item) {
+        if (item.get("changed_fields").isNull()) {
+            return "CREATED";
+        }
+        List<String> changed = strings(item.get("changed_fields"));
+        String kind = item.get("entity_type").asText();
+        if (changed.contains("deleted_at")) {
+            return item.get("snapshot").get("deleted_at").isNull() ? "RESTORED" : "REMOVED";
+        }
+        if ("USER".equals(kind) && changed.contains("role")) {
+            return "ROLE_CHANGED";
+        }
+        String status = switch (kind) {
+            case "USER" -> "account_status";
+            case "STAFF_INVITATION" -> "state";
+            case "WHITELIST_REQUEST" -> "status";
+            default -> "";
+        };
+        if (changed.contains(status)) {
+            return "STATUS_CHANGED";
+        }
+        return changed.isEmpty() ? "UNCHANGED" : "UPDATED";
+    }
+
+    private List<String> actions(List<JsonNode> entries) {
+        return entries.stream().map(entry -> entry.get("action").asText()).toList();
+    }
+
+    private List<String> actors(List<JsonNode> entries) {
+        return entries.stream().map(entry -> entry.get("actor_user").asText()).toList();
+    }
+
+    private List<String> entityIds(List<JsonNode> entries) {
+        return entries.stream().map(entry -> entry.get("entity_id").asText()).toList();
+    }
+
+    private UUID persistNamed(String firstNames, String lastNames) {
+        User user = User.createForOrganization(ORGANIZATION_ID, firstNames, lastNames,
+                "audit-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", Role.STUDENT, "v1");
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        return users.saveAndFlush(user).getId();
     }
 
     private UUID insertServiceClientHistory() {

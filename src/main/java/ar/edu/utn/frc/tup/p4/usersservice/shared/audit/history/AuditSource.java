@@ -7,6 +7,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -67,6 +69,13 @@ final class AuditSource<H extends AuditRecord, E extends BaseAuditableEntity> {
     }
 
     /**
+     * @return the snapshot keys of the kind, which are the names of its columns in both tables
+     */
+    List<String> snapshotColumns() {
+        return historyColumns.names();
+    }
+
+    /**
      * Adds to {@code into} the newest entries that match, history and current
      * rows alike, up to the window.
      *
@@ -81,18 +90,49 @@ final class AuditSource<H extends AuditRecord, E extends BaseAuditableEntity> {
             return 0;
         }
         Page<H> past = history.findAll(matching(filter, scoped, organizationId), window);
-        past.forEach(row -> into.add(new AuditEntryResponse(
-                kind, row.getEntityId(), row.getVersion(), row.getUpdatedAt(),
-                row.getLastUpdatedUser(), row.getLastUpdatedService(), row.getLastUpdatedTraceId(),
-                historyColumns.of(row), false, null)));
+        past.forEach(row -> into.add(archived(row)));
 
         CurrentStateReader.Found<E> now = currentState.read(currentType, filter, window.getPageSize(), scoped, organizationId);
-        now.rows().forEach(row -> into.add(new AuditEntryResponse(
-                kind, row.getId(), null, row.getUpdatedAt(),
-                row.getLastUpdatedUser(), row.getLastUpdatedService(), row.getLastUpdatedTraceId(),
-                currentColumns.of(row), true, null)));
+        now.rows().forEach(row -> into.add(current(row)));
 
         return past.getTotalElements() + now.total();
+    }
+
+    /**
+     * Reads entries by their identity, as a search ordered by the database
+     * finds them: one read of the history table and one of the audited table.
+     *
+     * @param keys identities of entries of this kind
+     * @return the entries that exist, by identity
+     */
+    Map<AuditLogSql.Key, AuditEntryResponse> entries(Collection<AuditLogSql.Key> keys) {
+        Map<AuditLogSql.Key, AuditEntryResponse> found = new HashMap<>();
+        List<Long> versions = keys.stream().map(AuditLogSql.Key::version).filter(Objects::nonNull).toList();
+        if (!versions.isEmpty()) {
+            history.findByVersionIn(versions).forEach(row -> found.put(
+                    new AuditLogSql.Key(kind, row.getEntityId(), row.getVersion()), archived(row)));
+        }
+        List<UUID> ids = keys.stream().filter(key -> key.version() == null)
+                .map(AuditLogSql.Key::entityId).toList();
+        if (!ids.isEmpty()) {
+            currentState.findAll(currentType, ids).forEach(row -> found.put(
+                    new AuditLogSql.Key(kind, row.getId(), null), current(row)));
+        }
+        return found;
+    }
+
+    private AuditEntryResponse archived(H row) {
+        return new AuditEntryResponse(
+                kind, row.getEntityId(), row.getVersion(), row.getUpdatedAt(),
+                row.getLastUpdatedUser(), row.getLastUpdatedService(), row.getLastUpdatedTraceId(),
+                historyColumns.of(row), false, null, null);
+    }
+
+    private AuditEntryResponse current(E row) {
+        return new AuditEntryResponse(
+                kind, row.getId(), null, row.getUpdatedAt(),
+                row.getLastUpdatedUser(), row.getLastUpdatedService(), row.getLastUpdatedTraceId(),
+                currentColumns.of(row), true, null, null);
     }
 
     /**
@@ -100,19 +140,20 @@ final class AuditSource<H extends AuditRecord, E extends BaseAuditableEntity> {
      * state the same row had just before.
      *
      * @param entry an entry of this kind
-     * @return the entry with its changed columns, or unchanged when the row
-     *         has no earlier state
+     * @return the entry with its changed columns, null when the row has no
+     *         earlier state
      */
     AuditEntryResponse withChangedFields(AuditEntryResponse entry) {
         Optional<H> before = entry.current()
                 ? history.findFirstByEntityIdOrderByVersionDesc(entry.entityId())
                 : history.findFirstByEntityIdAndVersionLessThanOrderByVersionDesc(
                         entry.entityId(), entry.version());
-        return before
-                .map(row -> new AuditEntryResponse(entry.entityType(), entry.entityId(), entry.version(),
-                        entry.changedAt(), entry.actorUser(), entry.actorService(), entry.traceId(),
-                        entry.snapshot(), entry.current(), changed(historyColumns.of(row), entry.snapshot())))
-                .orElse(entry);
+        List<String> changedFields = before
+                .map(row -> changed(historyColumns.of(row), entry.snapshot()))
+                .orElse(null);
+        return new AuditEntryResponse(entry.entityType(), entry.entityId(), entry.version(),
+                entry.changedAt(), entry.actorUser(), entry.actorService(), entry.traceId(),
+                entry.snapshot(), entry.current(), changedFields, entry.action());
     }
 
     private static List<String> changed(Map<String, Object> before, Map<String, Object> after) {

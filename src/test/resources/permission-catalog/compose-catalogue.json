@@ -1,5 +1,5 @@
 {
-  "revision": "eeb8b297b8cb7c8c920f9de9fead70422ccd2503d24a88e3bd35683cd5b27ecf",
+  "revision": "0fec6bd611ae0397718581fba931edb4baf6d8a8d94ef4d3b41c389b1069dd15",
   "permissions": [
     {
       "code": "accounting.account-self.read",
@@ -3506,6 +3506,7 @@
       "reason": "Exporting moves the whole bank out of the platform, a different risk than reading or editing items.",
       "default_packs": [
         "ADMIN",
+        "GESTOR",
         "PROFESSOR"
       ]
     },
@@ -3516,6 +3517,7 @@
       "scope": "organization",
       "service": "theoretical-challenge-service",
       "default_packs": [
+        "GESTOR",
         "PROFESSOR"
       ]
     },
@@ -3526,6 +3528,7 @@
       "scope": "organization",
       "service": "theoretical-challenge-service",
       "default_packs": [
+        "GESTOR",
         "PROFESSOR"
       ]
     },
@@ -3536,6 +3539,7 @@
       "scope": "organization",
       "service": "theoretical-challenge-service",
       "default_packs": [
+        "GESTOR",
         "PROFESSOR"
       ]
     },
@@ -3546,6 +3550,7 @@
       "scope": "organization",
       "service": "theoretical-challenge-service",
       "default_packs": [
+        "GESTOR",
         "PROFESSOR"
       ]
     },

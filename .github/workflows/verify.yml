@@ -22,5 +22,10 @@ jobs:
           distribution: 'temurin'
           cache: maven
 
+      # authz-starter is a module of this repository and is not published to any
+      # Maven repository, so a clean runner cannot resolve it until it is installed.
+      - name: Install the authorization starter
+        run: mvn -B install --file authz-starter/pom.xml
+
       - name: Verify (tests + Checkstyle + PMD)
         run: mvn -B verify --file pom.xml
