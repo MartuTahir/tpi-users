@@ -27,7 +27,8 @@ before allocating each new version.
 | `V181` | PR #120 integration | Add parsed browser and operating-system families and backfill login history for new-device detection |
 | `V182` | Permissions front | Add Course attendance and Sandbox permissions to the factory packs |
 | `V223`–`V226` | Privacy (ARCO) | Hash-chained audit tables with triggers (V223), data catalog and expected services (V224), privacy profiles, retention floors and templates, business calendar (V225), data requests, tasks, retired legajos and the anonymization columns (V226) |
-| `V227` onward | Available | Check `origin/develop` and open PRs before allocating a version |
+| `V235` | develop (gestor theoretical question bank) | Gestor permissions; privacy migrations after V226 start at V236 |
+| `V236` onward | Available | Check `origin/develop` and open PRs before allocating a version |
 
 Do not backfill an organization into existing rows. A `NULL organization_id`
 identifies a platform account; the initial `tup` organization is seeded by
