@@ -80,7 +80,28 @@ public class AdminStatsService {
      * @return counts only, never people
      */
     public AdminStatsResponse stats(UUID actor, UUID organizationId, MultiValueMap<String, String> parameters) {
-        UUID scope = scope(actor, organizationId);
+        return totals(scope(actor, organizationId), parameters);
+    }
+
+    /**
+     * The totals of every organization, for the platform route only: an organization session is denied
+     * whatever it holds, and never falls back to the totals of its own organization.
+     *
+     * @param actor the caller
+     * @param parameters optional {@code from} (inclusive), {@code to} (exclusive), UTC
+     * @return counts only, never people
+     */
+    public AdminStatsResponse platformStats(UUID actor, MultiValueMap<String, String> parameters) {
+        EffectivePermissionService.Snapshot snapshot = permissions.snapshot(actor)
+                .orElseThrow(ApiException::accessDenied);
+        if (snapshot.organizationId() != null
+                || !snapshot.permissions().contains(UsersPermissions.PLATFORM_USER_STATS_READ)) {
+            throw ApiException.accessDenied();
+        }
+        return totals(null, parameters);
+    }
+
+    private AdminStatsResponse totals(UUID scope, MultiValueMap<String, String> parameters) {
         Instant now = clock.instant();
         DateRange range = new QueryParameters(parameters, Set.of("from", "to")).range("from", "to");
         Instant to = range.to() != null ? range.to() : now;

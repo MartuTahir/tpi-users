@@ -60,12 +60,13 @@ public class AuditController {
     }
 
     /**
-     * Lists the audit log, newest entries first.
+     * Lists the audit log, newest entries first unless {@code sort} asks otherwise.
      * Subclasses overriding this endpoint must preserve its role authorization.
      *
      * @param principal authenticated administrator
      * @param entity only entries of these kinds of entity; repeat the parameter or comma-separate it
-     * @param queryParameters query parameters; entity_id takes precedence over the entityId alias
+     * @param queryParameters query parameters; entity_id takes precedence over the entityId alias,
+     *                        and sort carries the column and direction to order by
      * @param actor only entries produced by this user
      * @param from only entries at or after this instant (ISO-8601)
      * @param to only entries before this instant (ISO-8601)
@@ -80,7 +81,13 @@ public class AuditController {
                                schema = @Schema(type = "string", format = "uuid")),
                        @Parameter(name = "entityId", in = ParameterIn.QUERY, deprecated = true,
                                description = "Legacy alias for entity_id; entity_id takes precedence.",
-                               schema = @Schema(type = "string", format = "uuid"))
+                               schema = @Schema(type = "string", format = "uuid")),
+                       @Parameter(name = "sort", in = ParameterIn.QUERY, example = "actor,asc",
+                               description = "Order of the log, `<field>,<asc|desc>`; the direction "
+                                       + "defaults to `asc`. Fields: `changed_at`, `actor`, `action`, "
+                                       + "`entity`, `subject`. Omit it for `changed_at,desc`. An unknown field or "
+                                       + "direction is a 400.",
+                               schema = @Schema(type = "string"))
                },
                description = """
                         Every entry is a state of an audited record, together with who wrote that
@@ -96,12 +103,28 @@ public class AuditController {
                         audited row: for `USER` entries it is the affected user. The legacy `entityId`
                         alias is accepted; `entity_id` takes precedence if both are supplied. `actor`
                         is the user who produced the entry's state. `from` is inclusive and `to` is
-                        exclusive.""")
+                        exclusive.
+
+                        `sort` is `<field>,<asc|desc>` and orders every matching entry before the
+                        page is cut. Fields: `changed_at`, `actor` (the names of the person, else
+                        the service name), `action` (the name in the `action` field), `entity`
+                        (the kind) and `subject` (the record by its readable field: names or
+                        email of an account, email of an invitation, a whitelist entry or a
+                        request, client id, Git user name). Entries without a value go last;
+                        equal values keep the newest first. Without `sort` the log is
+                        `changed_at,desc`.
+
+                        `action` names what the entry did, read from `changed_fields`:
+                        `CREATED` (first state), `REMOVED` / `RESTORED` (`deleted_at` set or
+                        cleared), `ROLE_CHANGED` (role of an account), `STATUS_CHANGED` (state
+                        of an account, an invitation or a request), `UNCHANGED` (no shown
+                        column changed) and `UPDATED` (anything else).""")
     @ApiResponse(responseCode = "200", description = """
             Page with `items`, `page`, `size` and `total`. Each item contains `entity_type`,
             `entity_id`, `version`, `changed_at`, `actor_user`, `actor_service`, `trace_id`,
-            `snapshot`, `current` and `changed_fields`.""")
-    @ApiResponse(responseCode = "400", description = "`type`: `validation`. Bad paging or date range.")
+            `snapshot`, `current`, `changed_fields` and `action`.""")
+    @ApiResponse(responseCode = "400",
+                 description = "`type`: `validation`. Bad paging, date range or `sort`.")
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. The caller is not ADMIN.")
     @GetMapping
     @RequirePermission(value = "users.audit.read", legacyRoles = {"ADMIN"})
@@ -122,9 +145,11 @@ public class AuditController {
         String rawEntityId = queryParameters.getFirst(parameterName);
         UUID effectiveEntityId = parseEntityId(rawEntityId, parameterName);
         validateRawPageSize(queryParameters.getFirst("size"));
+        // Read raw, like entity_id: a repeated sort is rejected instead of keeping the first one.
+        AuditSort order = AuditSort.parse(queryParameters.get("sort"));
         UUID organizationId = organizationGuard.requireReadableOrganization(principal);
         return audit.search(new AuditFilter(entityTypes(entity), effectiveEntityId, actor, from, to),
-                pageable.getPageNumber(), pageable.getPageSize(), organizationId);
+                order, pageable.getPageNumber(), pageable.getPageSize(), organizationId);
     }
 
     private void validateRawPageSize(String rawSize) {

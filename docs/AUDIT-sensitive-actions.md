@@ -23,13 +23,43 @@ newest entry, the state it has now (`current: true`, `version: null`).
 - `actor_user` / `actor_service` / `trace_id` / `changed_at` say **who wrote that state and when**.
   So the change from one state to the next is attributed by the entry of the **newer** state.
 - `changed_fields` lists the snapshot columns whose value differs from the previous state of the
-  same row, and is `null` for the first state of a row. The action itself (a role change, a
-  deactivation) is read from those fields; it is not stored as a name.
+  same row, and is `null` for the first state of a row.
+- `action` names what the entry did. It is not stored: the service works it out by comparing the
+  state with the one the same row had before (`AuditLogSql`), so every client names an entry the
+  same way. First rule that matches:
+
+  | `action` | When |
+  |---|---|
+  | `CREATED` | The first state of the row (`changed_fields` is `null`). |
+  | `REMOVED` / `RESTORED` | `deleted_at` changed: set, or cleared. |
+  | `ROLE_CHANGED` | `role` of a `USER` changed. |
+  | `STATUS_CHANGED` | The state changed: `account_status` of a `USER`, `state` of a `STAFF_INVITATION`, `status` of a `WHITELIST_REQUEST`. |
+  | `UNCHANGED` | A write that changed none of the columns the log shows. |
+  | `UPDATED` | Anything else. |
 - A row that was never updated has a single entry: its current state, with its creator.
 - A logically deleted row is included: its current entry carries `deleted_at` and who deleted it.
 - Two changes inside one transaction are archived once, so they read as one.
 - Kinds (`entity` filter): `USER`, `WHITELIST_ENTRY`, `WHITELIST_REQUEST`, `SERVICE_CLIENT`,
   `GIT_PROVIDER_LINK`, `PLATFORM_SETTINGS`, `LEGAL_SETTINGS`, `STAFF_INVITATION`.
+- `sort=<field>,<asc|desc>` orders **every** matching entry before the page is cut, so it combines
+  with the filters and with paging. Without it, or with an empty one, the log is `changed_at,desc`
+  (an empty `entity` means every kind, in the same way). The direction may be left out (`asc`) and
+  neither part minds the case. An unknown field or direction, or a `sort` given twice, is a 400,
+  never ignored.
+
+  | Field | Orders by |
+  |---|---|
+  | `changed_at` | The instant the state was written. |
+  | `actor` | The names of the person who wrote the state, else the service name. Never the id. |
+  | `action` | The name in the `action` field (`CREATED` … `UPDATED`). |
+  | `entity` | The kind, by its name (`GIT_PROVIDER_LINK` … `WHITELIST_REQUEST`). |
+  | `subject` | The record by its readable field: the names of an account (else its email), the email of a whitelist entry or a staff invitation, the requested email of a request, the client id of a service client, the user name of a Git link. |
+
+  Entries without a value (no actor, the single settings rows as a subject) go last in either
+  direction. Equal values keep the newest first and then the row id, so an entry does not change
+  page between two requests. Names are compared with the collation of the database
+  (`utf8mb4_0900_ai_ci`: no case, no accents). The limit `(page + 1) * size <= 10000` applies to
+  every order.
 - Snapshots show only the columns of `AuditSnapshots`, once for history rows and once for current
   rows (a test pins that both lists match). They never show a password hash, a TOTP secret, a
   service-client secret or an invitation token hash.
@@ -109,7 +139,20 @@ queryable store for them exists.
 - The audit events above are Kafka-only: this service does not offer a way to query them. A
   queryable table of audit events for the actions that have no table behind them is a possible
   follow-up.
-- `/admin/audit` infers the action from `changed_fields`; it does not store a name for it.
+- `/admin/audit` does not store a name for the action. The rule that names it lives in one place,
+  in SQL (`AuditLogSql`): the `action` of an entry and the order by action come from it, so a row
+  is never grouped under a name it does not show. `changed_fields` is still computed by the
+  service; `AuditControllerIT` pins that both read the same change.
+- `sort=action` and `sort=entity` order by the code (`CREATED`, `USER`), not by the label a screen
+  translates it to: the labels live in the client. Entries of one action or kind stay together;
+  the order of the groups is that of the codes.
+- Any order other than newest first is resolved by one query over every audited table
+  (`AuditLogSql`), with no index behind the names, and reads the whole filtered log on each
+  request. `sort=action` also compares each state with the one before it, for the rows that have
+  an entry the filters match. That is fine for the size of this history and worth revisiting if it
+  grows.
+- `AuditLogSql` names tables and columns in SQL, so a rename is not caught by the compiler nor at
+  startup. `AuditControllerIT` runs every order over every kind, so the build fails instead.
 - The refusal that sets a login lock does a database lookup, a transaction and an outbox insert when
   the address has an account, and none of that when it has not. The answer is the same
   `too-many-attempts` for both, so the difference is only in timing, and only once per lock.

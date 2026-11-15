@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -75,6 +76,22 @@ public class CurrentStateReader {
         long total = entityManager.createQuery(countQuery).getSingleResult();
 
         return new Found<>(rows, total);
+    }
+
+    /**
+     * Reads the current rows of an audited table by their ids, deleted or not.
+     *
+     * @param type the audited entity
+     * @param ids ids of the rows
+     * @param <E> the audited entity type
+     * @return the rows that exist, in no particular order
+     */
+    public <E extends BaseAuditableEntity> List<E> findAll(Class<E> type, Collection<UUID> ids) {
+        CriteriaBuilder builder = entityManager.getCriteriaBuilder();
+        CriteriaQuery<E> query = builder.createQuery(type);
+        Root<E> root = query.from(type);
+        query.select(root).where(root.get("id").in(ids));
+        return entityManager.createQuery(query).getResultList();
     }
 
     private Predicate[] predicates(CriteriaBuilder builder, Root<?> root, AuditFilter filter,

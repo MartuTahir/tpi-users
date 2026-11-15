@@ -33,10 +33,12 @@ import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.security.SecureRandom;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
@@ -77,6 +79,12 @@ public class RegistrationService {
  */
     private static final List<String> LEGAJO_INDEXES = List.of(
             "uq_users_organization_legajo", "uq_users_platform_legajo");
+
+    /** Vendor error code MySQL reports to the transaction it rolls back to break a deadlock. */
+    private static final int MYSQL_DEADLOCK = 1213;
+
+    /** Times a registration is started before giving up on a deadlock; the first one counts. */
+    private static final int REGISTRATION_ATTEMPTS = 3;
 
     /** Repository of users. */
     private final UserRepository repo;
@@ -125,6 +133,12 @@ public class RegistrationService {
 
     /** Runs the activation transaction once the roster lookup is done. */
     private final TransactionTemplate tx;
+
+    /**
+     * Runs each registration attempt in a transaction of its own, even if a caller already has one open:
+     * a deadlock rolls back only that attempt, so the retry never runs inside a doomed outer transaction.
+     */
+    private final TransactionTemplate attemptTx;
 
     /** Reads the slug when an activation link is sent from a user row. */
     @Autowired
@@ -189,6 +203,8 @@ public class RegistrationService {
         this.emailScopeGuard = scopeGuard;
         this.dynamicParameters = dynamicParametersCache;
         this.tx = new TransactionTemplate(transactionManager);
+        this.attemptTx = new TransactionTemplate(transactionManager);
+        this.attemptTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.userUpserted = userUpsertedPublisher;
     }
 
@@ -230,11 +246,41 @@ public class RegistrationService {
      * @param termsVersion the version of the accepted terms.
      * @param organizationId the organization identifier that scopes the operation.
  */
-    @Transactional
-    // A losing legajo insert race maps to the same public conflict as the unique-index path.
+    // Not @Transactional on purpose: each attempt runs in its own transaction, so one that MySQL rolls
+    // back as a deadlock victim can be started again. Exhausted attempts answer a neutral conflict.
     @SuppressWarnings("PMD.PreserveStackTrace")
     public void registerStudent(String firstNames, String lastNames, String legajo, String email,
                                 String password, String invitationCode, String termsVersion, UUID organizationId) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                attemptTx.executeWithoutResult(status -> registerStudentOnce(firstNames, lastNames, legajo, email,
+                        password, invitationCode, termsVersion, organizationId));
+                return;
+            } catch (CannotAcquireLockException lost) {
+                // Two registrations whose e-mails are neighbours in idx_users_email_scope_lookup, or that
+                // contend on the legajo index, can deadlock; the victim has written nothing. Starting it
+                // again lets it see what the winner committed: a taken legajo or e-mail answers its own
+                // conflict, and an unrelated registration simply goes through. A lock wait timeout is not
+                // retried: the caller has already waited long enough.
+                boolean deadlock = isDeadlock(lost);
+                if (!deadlock || attempt >= REGISTRATION_ATTEMPTS) {
+                    LOG.warn("Student registration gave up on attempt {}: deadlock={}", attempt, deadlock);
+                    throw ApiException.conflict("The registration could not be completed. Try again.");
+                }
+                LOG.warn("Student registration lost a deadlock on attempt {}; starting it again", attempt);
+            }
+        }
+    }
+
+    private static boolean isDeadlock(CannotAcquireLockException lost) {
+        return lost.getMostSpecificCause() instanceof SQLException sql && sql.getErrorCode() == MYSQL_DEADLOCK;
+    }
+
+    // A losing insert race maps to the same public conflict as the unique-index path.
+    @SuppressWarnings("PMD.PreserveStackTrace")
+    private void registerStudentOnce(String firstNames, String lastNames, String legajo, String email,
+                                     String password, String invitationCode, String termsVersion,
+                                     UUID organizationId) {
         if (organizationId == null) {
             throw ApiException.invalidInvitation();
         }
@@ -261,10 +307,6 @@ public class RegistrationService {
             // this insert. Either unique key can have caught it, and the
             // generic handler would answer `duplicate-email` for both.
             throw registrationConflict(raced);
-        } catch (CannotAcquireLockException raced) {
-            // Concurrent inserts that contend on the organization-scoped
-            // legajo index can be selected as a deadlock victim by MySQL.
-            throw ApiException.duplicateLegajo();
         }
         termsLog.recordSignUp(u);
         // The invitation code is NOT persisted in users: it is Courses' data.

@@ -195,3 +195,11 @@ ADMIN 225, ORG_ADMIN 225, PLATFORM_SUPER_ADMIN 17; the other packs are unchanged
 The same migration records the added pairs as first seen and renames the M2M
 scope in `service_client_scopes`, with all real-table changes in one explicit
 transaction; see `docs/runbooks/organization-git-permissions.md`.
+
+Migration V235 gives GESTOR the theoretical question bank codes `theoretical-challenge.item.read`, `item.write`,
+`item.export`, `marketplace.read` and `marketplace.write`. Theoretical-challenge already admits an assigned GESTOR
+to the course bank, but the pack held none of them, so a manager's snapshot lacked `item.read` and the front kept the
+bank closed. The grant opens no course by itself: Courses and theoretical-challenge still check membership and the
+read/write capability of each course on every request. The migration touches only the global SYSTEM `GESTOR` pack
+(organization overrides, custom packs and grants keep their sets, so an explicit denial stands) and advances the
+access version of the accounts holding it. GESTOR goes to 132 codes; the other packs are unchanged.
