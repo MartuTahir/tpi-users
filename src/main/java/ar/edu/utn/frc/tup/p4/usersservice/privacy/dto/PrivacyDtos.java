@@ -761,4 +761,20 @@ public final class PrivacyDtos {
             @JsonProperty("hold_id") String holdId,
             @JsonProperty("requested_at") Instant requestedAt,
             @JsonProperty("expires_at") Instant expiresAt) { }
+
+    /**
+     * A person found by the staff who log a request received in writing: just enough to recognize them.
+     *
+     * @param userId        the account
+     * @param displayName   first and last names
+     * @param maskedEmail   the e-mail with only its first letter and domain visible
+     * @param legajo        the student number, or null
+     * @param role          the role of the account
+     */
+    public record PersonHit(
+            @JsonProperty("user_id") String userId,
+            @JsonProperty("display_name") String displayName,
+            @JsonProperty("masked_email") String maskedEmail,
+            String legajo,
+            String role) { }
 }

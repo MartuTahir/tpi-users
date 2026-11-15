@@ -189,4 +189,51 @@ class LegajoUniquenessIT extends AbstractIntegrationTest {
                     assertThat(api.getType()).isEqualTo(ErrorTypes.DUPLICATE_LEGAJO);
                 });
     }
+
+    /**
+     * Two different students who register at the same moment are not rivals, but their e-mail
+     * probes lock the same record of the e-mail index when no other account sorts between the two
+     * addresses, and MySQL rolls one of them back as a deadlock victim. That registration starts
+     * again and goes through: nobody is told about a legajo they do not share.
+     */
+    @Test
+    void two_CONCURRENT_registrations_of_different_students_both_succeed() throws Exception {
+        // An account that sorts after both addresses: the probes then queue on a real record of
+        // the index, which is the case that picks the transaction still in the probe as the victim.
+        User neighbour = User.createForOrganization(TUP_ID, "Zoe", "Zeta", uniqueEmail("zzzz-neighbour"),
+                "$2a$12$h", Role.STUDENT, "v1");
+        neighbour.setLegajo(uniqueLegajo());
+        repo.saveAndFlush(neighbour);
+        String pair = "pair-" + UUID.randomUUID();
+        var pool = Executors.newFixedThreadPool(2);
+        var ready = new CountDownLatch(2);
+        var start = new CountDownLatch(1);
+        var failures = new ConcurrentLinkedQueue<RuntimeException>();
+        List<String> emails = List.of(pair + "-a@frc.utn.edu.ar", pair + "-b@frc.utn.edu.ar");
+        List<Future<?>> attempts = new ArrayList<>();
+
+        for (String email : emails) {
+            attempts.add(pool.submit(() -> {
+                ready.countDown();
+                start.await();
+                try {
+                    registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
+                            "validpassword1", "PROG4-2026-A1", currentTermsVersion(), TUP_ID);
+                } catch (RuntimeException e) {
+                    failures.add(e);
+                }
+                return null;
+            }));
+        }
+        ready.await();
+        start.countDown();
+        for (Future<?> attempt : attempts) {
+            attempt.get(30, TimeUnit.SECONDS);
+        }
+        pool.shutdown();
+
+        assertThat(failures).isEmpty();
+        assertThat(emails).allSatisfy(email ->
+                assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email)).isPresent());
+    }
 }

@@ -18,7 +18,9 @@ public final class AdminEmergencyEnvironment implements EnvironmentPostProcessor
         "users.kafka.listener-auto-startup", "users.courses.reconcile-enabled",
         "users.whitelist.requests.expiration-job-enabled", "users.login-history.purge-enabled",
         "app.geo.auto-download", "eureka.client.enabled", "spring.cloud.discovery.enabled",
-        "spring.cloud.service-registry.auto-registration.enabled", "users.assets.enabled", "users.assets.sweep-enabled"
+        "spring.cloud.service-registry.auto-registration.enabled", "users.assets.enabled", "users.assets.sweep-enabled",
+        "users.organizations.status-reconciliation.enabled", "users.terms.activation-job-enabled",
+        "users.outbox.purge.enabled"
     };
 
     /** Fixed isolation values, prepared before context creation. */

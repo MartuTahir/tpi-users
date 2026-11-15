@@ -6,6 +6,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.repository.NoRepositoryBean;
 import org.springframework.data.repository.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -28,6 +29,14 @@ public interface AuditRecordRepository<T extends AuditRecord>
      * @return the snapshot, empty when it does not exist
      */
     Optional<T> findById(Long version);
+
+    /**
+     * Finds several snapshots by their history versions.
+     *
+     * @param versions the history versions
+     * @return the snapshots that exist, in no particular order
+     */
+    List<T> findByVersionIn(Collection<Long> versions);
 
     /**
      * Lists a page of snapshots.

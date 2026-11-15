@@ -35,11 +35,12 @@ class OrganizationGitLinkSettingsServiceTest {
                 Set.of(UsersPermissions.ORGANIZATION_READ, UsersPermissions.ORGANIZATION_WRITE))));
         when(organizations.findById(organizationA.getId())).thenReturn(Optional.of(organizationA));
 
-        assertThat(service.mine(actorId).gitLinkRequired()).isTrue();
-        assertThat(service.updateMine(actorId, new GitLinkSetting(false)).gitLinkRequired()).isFalse();
+        // A new organization starts without the requirement.
+        assertThat(service.mine(actorId).gitLinkRequired()).isFalse();
+        assertThat(service.updateMine(actorId, new GitLinkSetting(true)).gitLinkRequired()).isTrue();
 
-        assertThat(organizationA.isGitLinkRequired()).isFalse();
-        assertThat(organizationB.isGitLinkRequired()).isTrue();
+        assertThat(organizationA.isGitLinkRequired()).isTrue();
+        assertThat(organizationB.isGitLinkRequired()).isFalse();
         verify(organizations).save(organizationA);
     }
 

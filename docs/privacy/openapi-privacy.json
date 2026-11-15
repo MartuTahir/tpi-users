@@ -8137,6 +8137,33 @@
           }
         }
       },
+      "CollectionPageResponsePersonHit" : {
+        "type" : "object",
+        "properties" : {
+          "content" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PersonHit"
+            }
+          },
+          "page" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "size" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "total_elements" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "total_pages" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
       "ConfirmationBody" : {
         "type" : "object",
         "properties" : {

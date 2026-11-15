@@ -104,6 +104,20 @@ class OrganizationMascotSettingsApiIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void a_drawing_of_the_ui_kit_is_stored_by_its_name() throws Exception {
+        Organization organization = organizations.saveAndFlush(Organization.create(slug(), "Mascot organization"));
+        UUID actor = adminWithPermissions(organization.getId());
+
+        HttpResponse<String> response = call(actor, organization.getId(), "PUT", PATH,
+                body("DATABASE", true, true, true));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(json.readTree(response.body()).path("mascot").asText()).isEqualTo("DATABASE");
+        assertThat(organizations.findById(organization.getId()).orElseThrow().getMascot())
+                .isEqualTo(Mascot.DATABASE);
+    }
+
+    @Test
     void choosing_no_mascot_stores_every_place_as_off_even_if_the_request_says_otherwise() throws Exception {
         Organization organization = organizations.saveAndFlush(Organization.create(slug(), "Mascot organization"));
         UUID actor = adminWithPermissions(organization.getId());
