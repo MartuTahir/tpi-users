@@ -302,7 +302,7 @@ class AgentTokenServiceTest {
     }
 
     @Test
-    void createRejectsALabelWithHtml() {
+    void createRejectsANameWithHtml() {
         assertThatThrownBy(() -> service.create(USER,
                 new AgentTokenCreateRequest("<b>x</b>", "claude-code", List.of("agent.read"), null, PASSWORD, null)))
                 .isInstanceOf(ApiException.class);
@@ -506,6 +506,13 @@ class AgentTokenServiceTest {
         service.exchange(secret);
 
         verify(throttle).checkExchange(TokenHashing.sha256Base64Url(secret));
+    }
+
+    @Test
+    void anUnknownSecretIsNotCountedAgainstAnyPerTokenBudget() {
+        assertInvalidToken("tpi_agent_" + "Z".repeat(43));
+
+        verifyNoInteractions(throttle);
     }
 
     @Test

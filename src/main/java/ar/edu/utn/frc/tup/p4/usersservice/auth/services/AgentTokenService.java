@@ -71,8 +71,8 @@ public class AgentTokenService implements AgentTokenRevoker {
     /** {@code last_used_at} is refreshed at most this often. */
     private static final Duration LAST_USED_RESOLUTION = Duration.ofMinutes(1);
 
-    /** Wire name of the label in an error item. */
-    private static final String FIELD_LABEL = "label";
+    /** Wire name of the name in an error item. */
+    private static final String FIELD_NAME = "name";
 
     /** Wire name of the scopes in an error item. */
     private static final String FIELD_SCOPES = "scopes";
@@ -172,7 +172,7 @@ public class AgentTokenService implements AgentTokenRevoker {
      * @return the token and its secret, shown once
      */
     public AgentTokenCreateResponse create(UUID userId, AgentTokenCreateRequest request) {
-        String label = validLabel(request.label());
+        String name = validName(request.name());
         SortedSet<String> scopes = validScopes(request.scopes());
         int days = validDays(request.expiresInDays());
         boolean secondFactorRequired = totp.isActive(userId);
@@ -197,13 +197,13 @@ public class AgentTokenService implements AgentTokenRevoker {
 
         String secret = newSecret();
         AgentPersonalAccessToken token = AgentPersonalAccessToken.create(userId, account.organizationId(),
-                request.clientId(), label, TokenHashing.sha256Base64Url(secret),
+                request.clientId(), name, TokenHashing.sha256Base64Url(secret),
                 secret.substring(secret.length() - HINT_LENGTH), scopes, now, now.plus(Duration.ofDays(days)));
         transaction.executeWithoutResult(status -> {
             tokens.save(token);
             audit.created(token, now);
         });
-        return new AgentTokenCreateResponse(token.getId(), secret, token.getClientId(), token.getLabel(),
+        return new AgentTokenCreateResponse(token.getId(), secret, token.getClientId(), token.getName(),
                 List.copyOf(token.getScopes()), token.getCreatedAt(), token.getExpiresAt());
     }
 
@@ -281,12 +281,14 @@ public class AgentTokenService implements AgentTokenRevoker {
             throw ApiException.agentTokenInvalid();
         }
         String hash = TokenHashing.sha256Base64Url(secret);
-        throttle.checkExchange(hash);
         AgentPersonalAccessToken token = tokens.findByTokenHash(hash).orElse(null);
         if (token == null) {
+            // Not counted per token: an unknown secret has no budget of its own (it would let anyone
+            // grow Redis with made-up keys). Unknown secrets are bounded by the gateway's per-IP limit.
             LOG.warn("AGENT_EXCHANGE_REJECTED reason=unknown");
             throw ApiException.agentTokenInvalid();
         }
+        throttle.checkExchange(hash);
         Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
         String refusal = refusalReason(token, now);
         if (refusal != null) {
@@ -408,19 +410,19 @@ public class AgentTokenService implements AgentTokenRevoker {
                 && account.roles().get(0) == Role.PROFESSOR;
     }
 
-    private String validLabel(String raw) {
-        String label = raw == null ? "" : raw.strip();
-        if (label.isEmpty()) {
-            throw ApiException.required("A label is required.", FIELD_LABEL);
+    private String validName(String raw) {
+        String name = raw == null ? "" : raw.strip();
+        if (name.isEmpty()) {
+            throw ApiException.required("A name is required.", FIELD_NAME);
         }
-        if (label.length() > AgentPersonalAccessToken.LABEL_LENGTH) {
-            throw ApiException.tooLong("The label is too long.", FIELD_LABEL,
-                    AgentPersonalAccessToken.LABEL_LENGTH, ApiException.UNIT_CHARACTERS);
+        if (name.length() > AgentPersonalAccessToken.NAME_LENGTH) {
+            throw ApiException.tooLong("The name is too long.", FIELD_NAME,
+                    AgentPersonalAccessToken.NAME_LENGTH, ApiException.UNIT_CHARACTERS);
         }
-        if (label.indexOf('<') >= 0 || label.indexOf('>') >= 0) {
-            throw ApiException.containsHtml("The label must not contain HTML.", FIELD_LABEL);
+        if (name.indexOf('<') >= 0 || name.indexOf('>') >= 0) {
+            throw ApiException.containsHtml("The name must not contain HTML.", FIELD_NAME);
         }
-        return label;
+        return name;
     }
 
     private SortedSet<String> validScopes(List<String> requested) {

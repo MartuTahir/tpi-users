@@ -48,7 +48,7 @@ class AgentTokenControllersTest {
     private static final String SECRET = "tpi_agent_" + "A".repeat(43);
 
     private static final String CREATE_BODY = """
-            {"label":"Laptop","client_id":"claude-code","scopes":["agent.read"],
+            {"name":"Laptop","client_id":"claude-code","scopes":["agent.read"],
              "expires_in_days":30,"current_password":"Correct-Passw0rd!","code":"123 456"}""";
 
     private final AgentTokenService service = mock(AgentTokenService.class);
@@ -94,7 +94,7 @@ class AgentTokenControllersTest {
     @Test
     void createWithoutAPasswordIsAValidationProblem() throws Exception {
         mvc.perform(post("/api/users/auth/agent-tokens").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"label\":\"Laptop\",\"client_id\":\"claude-code\",\"scopes\":[\"agent.read\"]}"))
+                        .content("{\"name\":\"Laptop\",\"client_id\":\"claude-code\",\"scopes\":[\"agent.read\"]}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
                 .andExpect(jsonPath("$.type").value("https://tpi.utn.frc/errors/validation"));
@@ -104,10 +104,10 @@ class AgentTokenControllersTest {
     @Test
     void createWithAMalformedClientIdOrCodeIsAValidationProblem() throws Exception {
         mvc.perform(post("/api/users/auth/agent-tokens").contentType(MediaType.APPLICATION_JSON).content("""
-                        {"label":"x","client_id":"Not Valid!","scopes":["agent.read"],"current_password":"p"}"""))
+                        {"name":"x","client_id":"Not Valid!","scopes":["agent.read"],"current_password":"p"}"""))
                 .andExpect(status().isBadRequest());
         mvc.perform(post("/api/users/auth/agent-tokens").contentType(MediaType.APPLICATION_JSON).content("""
-                        {"label":"x","client_id":"codex","scopes":["agent.read"],"current_password":"p","code":"12"}"""))
+                        {"name":"x","client_id":"codex","scopes":["agent.read"],"current_password":"p","code":"12"}"""))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(service);
     }

@@ -6,9 +6,12 @@ CREATE TABLE agent_personal_access_tokens (
     professor_id    CHAR(36)     NOT NULL,
     organization_id CHAR(36)     NOT NULL,
     client_id       VARCHAR(64)  NOT NULL,
-    label           VARCHAR(80)  NOT NULL,
+    name            VARCHAR(100)  NOT NULL,
+    -- SHA-256 of the secret, base64url without padding (always 43 characters). Unique below.
     token_hash      CHAR(43)     NOT NULL,
     token_hint      CHAR(4)      NOT NULL,
+    -- Scopes encoding: sorted, single-space separated agent scope names (e.g. "agent.draft agent.read"),
+    -- the same string the JWT carries in its `scope` claim. Never empty.
     scopes          VARCHAR(120) NOT NULL,
     created_at      DATETIME(6)  NOT NULL,
     last_used_at    DATETIME(6)  NULL,

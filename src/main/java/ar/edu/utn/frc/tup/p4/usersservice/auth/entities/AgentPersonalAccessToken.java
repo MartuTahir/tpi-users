@@ -29,8 +29,8 @@ public class AgentPersonalAccessToken {
     /** Length of the client id column. */
     public static final int CLIENT_ID_LENGTH = 64;
 
-    /** Length of the label column. */
-    public static final int LABEL_LENGTH = 80;
+    /** Length of the name column. */
+    public static final int NAME_LENGTH = 100;
 
     /** Length of the hash column: SHA-256 in base64url without padding. */
     public static final int HASH_LENGTH = 43;
@@ -72,8 +72,8 @@ public class AgentPersonalAccessToken {
     private String clientId;
 
     /** Free text the owner uses to recognise the token. */
-    @Column(name = "label", nullable = false, updatable = false, length = LABEL_LENGTH)
-    private String label;
+    @Column(name = "name", nullable = false, updatable = false, length = NAME_LENGTH)
+    private String name;
 
     /** SHA-256 of the secret, base64url without padding. */
     @Column(name = "token_hash", nullable = false, updatable = false, length = HASH_LENGTH, columnDefinition = "CHAR(43)")
@@ -123,7 +123,7 @@ public class AgentPersonalAccessToken {
      * @param professorId owner
      * @param organizationId owner's organization
      * @param clientId agent client
-     * @param label recognisable name
+     * @param name recognisable name
      * @param tokenHash SHA-256 of the secret
      * @param tokenHint last four characters of the secret
      * @param scopes granted scopes
@@ -133,14 +133,14 @@ public class AgentPersonalAccessToken {
      */
     @SuppressWarnings("PMD.ExcessiveParameterList")
     public static AgentPersonalAccessToken create(UUID professorId, UUID organizationId, String clientId,
-                                                  String label, String tokenHash, String tokenHint,
+                                                  String name, String tokenHash, String tokenHint,
                                                   SortedSet<String> scopes, Instant now, Instant expiresAt) {
         AgentPersonalAccessToken token = new AgentPersonalAccessToken();
         token.id = UUID.randomUUID();
         token.professorId = professorId;
         token.organizationId = organizationId;
         token.clientId = clientId;
-        token.label = label;
+        token.name = name;
         token.tokenHash = tokenHash;
         token.tokenHint = tokenHint;
         token.scopes = AgentScopes.join(scopes);
@@ -200,9 +200,9 @@ public class AgentPersonalAccessToken {
         return clientId;
     }
 
-    /** @return the owner's label */
-    public String getLabel() {
-        return label;
+    /** @return the owner's name */
+    public String getName() {
+        return name;
     }
 
     /** @return the SHA-256 of the secret */

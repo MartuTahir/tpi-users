@@ -16,7 +16,7 @@ import java.util.List;
  * Request to create an agent personal access token. The password and the second factor in
  * the request are the step-up: holding the session is not enough.
  *
- * @param label name the owner recognises the token by
+ * @param name name the owner recognises the token by
  * @param clientId agent client, for example {@code claude-code}
  * @param scopes requested agent scopes
  * @param expiresInDays lifetime in days, or absent for the default
@@ -25,7 +25,7 @@ import java.util.List;
  */
 @SuppressWarnings("PMD.CommentSize")
 public record AgentTokenCreateRequest(
-        @NotBlank @Size(max = AgentPersonalAccessToken.LABEL_LENGTH) @JsonProperty("label") String label,
+        @NotBlank @Size(max = AgentPersonalAccessToken.NAME_LENGTH) @JsonProperty("name") String name,
         @NotBlank @Pattern(regexp = AgentTokenCreateRequest.CLIENT_ID_FORMAT)
         @JsonProperty("client_id") String clientId,
         @NotEmpty @JsonProperty("scopes") List<@NotBlank String> scopes,
@@ -39,7 +39,7 @@ public record AgentTokenCreateRequest(
     /**
      * Tidies the code, so one pasted as it is printed is still read, and a blank one counts as absent.
      *
-     * @param label name the owner recognises the token by
+     * @param name name the owner recognises the token by
      * @param clientId agent client
      * @param scopes requested scopes
      * @param expiresInDays lifetime in days, or null

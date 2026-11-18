@@ -63,7 +63,7 @@ public class AgentTokenController {
      * Creates a token. Needs the password and, when the account has TOTP, a second factor.
      *
      * @param principal the signed-in professor
-     * @param body label, client, scopes, lifetime, password and second factor
+     * @param body name, client, scopes, lifetime, password and second factor
      * @return the token with its secret, shown only here
      */
     @Operation(summary = "Creates an agent token",

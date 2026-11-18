@@ -12,7 +12,7 @@ import java.util.UUID;
  * @param id token id
  * @param token the secret, shown once
  * @param clientId agent client
- * @param label the owner's label
+ * @param name the owner's name
  * @param scopes granted scopes, sorted
  * @param createdAt creation instant
  * @param expiresAt expiry instant
@@ -22,7 +22,7 @@ public record AgentTokenCreateResponse(
         @JsonProperty("id") UUID id,
         @JsonProperty("token") String token,
         @JsonProperty("client_id") String clientId,
-        @JsonProperty("label") String label,
+        @JsonProperty("name") String name,
         @JsonProperty("scopes") List<String> scopes,
         @JsonProperty("created_at") Instant createdAt,
         @JsonProperty("expires_at") Instant expiresAt) {

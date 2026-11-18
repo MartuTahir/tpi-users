@@ -95,7 +95,7 @@ class AgentTokenIT extends AbstractIntegrationTest {
     }
 
     private static String createBody(String scopes) {
-        return "{\"label\":\"Laptop\",\"client_id\":\"claude-code\",\"scopes\":" + scopes
+        return "{\"name\":\"Laptop\",\"client_id\":\"claude-code\",\"scopes\":" + scopes
                 + ",\"current_password\":\"" + PASSWORD + "\"}";
     }
 
@@ -183,7 +183,7 @@ class AgentTokenIT extends AbstractIntegrationTest {
 
     @Test
     void aWrongPasswordIsA400AndCreatesNothing() throws Exception {
-        mvc.perform(json(as(post(BASE), professor), "{\"label\":\"x\",\"client_id\":\"codex\","
+        mvc.perform(json(as(post(BASE), professor), "{\"name\":\"x\",\"client_id\":\"codex\","
                         + "\"scopes\":[\"agent.read\"],\"current_password\":\"wrong-password\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value("https://tpi.utn.frc/errors/invalid-password"));
@@ -270,6 +270,82 @@ class AgentTokenIT extends AbstractIntegrationTest {
 
         exchangeIsRefused(secret);
         assertThat(redis.hasKey("agent:" + patId)).isFalse();
+    }
+
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.auth.services.AgentTokenService agentTokens;
+
+    private String seedToken(String secret) {
+        tokens.saveAndFlush(AgentPersonalAccessToken.create(professor.getId(), organization.getId(), "codex", "Seeded",
+                TokenHashing.sha256Base64Url(secret), secret.substring(secret.length() - 4),
+                new java.util.TreeSet<>(java.util.Set.of("agent.read")), java.time.Instant.now(),
+                java.time.Instant.now().plus(java.time.Duration.ofDays(1))));
+        return secret;
+    }
+
+    private static String randomSecret() {
+        return "tpi_agent_" + UUID.randomUUID().toString().replace("-", "")
+                + UUID.randomUUID().toString().replace("-", "").substring(0, 11);
+    }
+
+    @Test
+    void exchangeRacingARevocationNeverLeavesALiveMarkerForARevokedToken() throws Exception {
+        for (int round = 0; round < 40; round++) {
+            String secret = seedToken(randomSecret());
+            UUID patId = tokens.findByTokenHash(TokenHashing.sha256Base64Url(secret)).orElseThrow().getId();
+            java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+            var exchanging = pool.submit(() -> {
+                start.await();
+                return mvc.perform(json(post(EXCHANGE), "{\"pat\":\"" + secret + "\"}")).andReturn()
+                        .getResponse().getStatus();
+            });
+            var revoking = pool.submit(() -> {
+                start.await();
+                agentTokens.revoke(professor.getId(), patId);
+                return 0;
+            });
+            start.countDown();
+            int exchangeStatus = exchanging.get();
+            revoking.get();
+            pool.shutdown();
+
+            assertThat(exchangeStatus).isIn(200, 401);
+            assertThat(tokens.findById(patId).orElseThrow().getRevokedAt()).isNotNull();
+            assertThat(redis.hasKey("agent:" + patId)).as("round %d", round).isFalse();
+            exchangeIsRefused(secret);
+        }
+    }
+
+    @Test
+    void theSixthExchangeInAMinuteOfTheSameTokenIs429WithRetryAfterAndOthersAreUnaffected() throws Exception {
+        String burst = seedToken(randomSecret());
+        String other = seedToken(randomSecret());
+        for (int attempt = 0; attempt < 5; attempt++) {
+            exchange(burst);
+        }
+
+        mvc.perform(json(post(EXCHANGE), "{\"pat\":\"" + burst + "\"}"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists("Retry-After"))
+                .andExpect(jsonPath("$.type").value("https://tpi.utn.frc/errors/too-many-attempts"));
+
+        exchange(other);
+    }
+
+    @Test
+    void unknownSecretsAreNeverRateLimitedPerToken() throws Exception {
+        for (int attempt = 0; attempt < 12; attempt++) {
+            exchangeIsRefused(randomSecret());
+        }
+        exchangeIsRefused("tpi_agent_" + "Y".repeat(43));
+        exchangeIsRefused("tpi_agent_" + "Y".repeat(43));
+    }
+
+    @Test
+    void theListReturnsTheNameOfTheToken() throws Exception {
+        create(professor);
+
+        mvc.perform(as(get(BASE), professor)).andExpect(jsonPath("$[0].name").value("Laptop"));
     }
 
     @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
