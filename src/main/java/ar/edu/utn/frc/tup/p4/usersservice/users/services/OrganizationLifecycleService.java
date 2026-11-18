@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.AgentTokenRevoker;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
@@ -38,6 +39,8 @@ public class OrganizationLifecycleService {
     private final OrganizationStatusPublisher statuses;
     /** Qualification of existing active organization administrators. */
     private final AdministratorGuard administrators;
+    /** Revokes the agent tokens of a suspended organization. */
+    private final AgentTokenRevoker agentTokens;
 
     /**
      * Creates the lifecycle service.
@@ -49,6 +52,7 @@ public class OrganizationLifecycleService {
      * @param topicProperties Kafka topic names
      * @param statusPublisher live organization state publisher
      * @param administratorGuard organization administrator qualification
+     * @param agentTokenRevoker revokes agent tokens when the organization is suspended
      */
     public OrganizationLifecycleService(OrganizationRepository organizationRepository,
                                         UserRepository userRepository,
@@ -56,7 +60,9 @@ public class OrganizationLifecycleService {
                                         AccountEventPublisher eventPublisher,
                                         KafkaTopicsProperties topicProperties,
                                         OrganizationStatusPublisher statusPublisher,
-                                        AdministratorGuard administratorGuard) {
+                                        AdministratorGuard administratorGuard,
+                                        AgentTokenRevoker agentTokenRevoker) {
+        this.agentTokens = agentTokenRevoker;
         this.organizations = organizationRepository;
         this.users = userRepository;
         this.ephemeral = ephemeralTokenService;
@@ -107,6 +113,7 @@ public class OrganizationLifecycleService {
         statuses.publishAfterCommit(organization);
         publishPermissionInvalidation(organizationId);
         afterCommit(() -> affectedUsers.forEach(ephemeral::deleteSession));
+        agentTokens.revokeAllForOrganization(organizationId, AgentTokenRevoker.Reason.ORGANIZATION_SUSPENDED);
         return true;
     }
 

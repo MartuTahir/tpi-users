@@ -34,5 +34,9 @@
     <suppress files="[\\/]users[\\/]services[\\/]SecondaryEmailService\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]users[\\/]services[\\/]GoogleLinkService\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]users[\\/]permissions[\\/]BasePackAdministration\.java$" checks="ParameterNumber" />
+    <suppress files="[\\/]auth[\\/]services[\\/]AgentTokenService\.java$" checks="ParameterNumber" />
+    <suppress files="[\\/]auth[\\/]entities[\\/]AgentPersonalAccessToken\.java$" checks="ParameterNumber" />
+    <suppress files="[\\/]auth[\\/]tokens[\\/]TokenClaims\.java$" checks="ParameterNumber" />
+    <suppress files="[\\/]users[\\/]services[\\/]OrganizationLifecycleService\.java$" checks="ParameterNumber" />
 
 </suppressions>

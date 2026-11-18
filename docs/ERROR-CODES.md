@@ -340,6 +340,15 @@ The authenticator app and the trusted devices that can skip it (DEC-56).
 | `USERS_TOTP_SETUP_CONFLICT` | 409 | `totp-setup-conflict` | — | Two TOTP changes raced and this one lost. | Reload and retry. |
 | `USERS_TRUSTED_DEVICE_NOT_FOUND` | 404 | `trusted-device-not-found` | — | Renaming or removing a trusted device (`/trusted-devices/{id}`) whose id is unknown, belongs to another account or has expired; the three cases share one answer on purpose. | Reload the trusted-device list; the device is already gone, so there is nothing to retry. |
 
+### Agent tokens (2)
+
+Personal access tokens that let a professor's agent act on their behalf.
+
+| `code` | HTTP | `type` | `params` | When it happens | What the frontend should do |
+|---|---|---|---|---|---|
+| `USERS_AGENT_TOKEN_INVALID` | 401 | `agent-token-invalid` | — | The token sent to the exchange is unknown, revoked, expired, malformed, or its account no longer qualifies; the causes are never told apart. Only the agent runtime sees it (the exchange is called by the MCP, not by the front). | Not a login redirect: ask the person to create a new token. |
+| `USERS_AGENT_ACCOUNT_INELIGIBLE` | 403 | `agent-account-ineligible` | — | Creating a token with an account that is not an active, onboarded PROFESSOR of an active organization. | Hide the feature for this account. |
+
 ### Terms of service (10)
 
 Publishing, scheduling and accepting terms versions.

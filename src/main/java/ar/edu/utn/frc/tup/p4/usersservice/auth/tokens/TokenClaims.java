@@ -27,6 +27,15 @@ public final class TokenClaims {
     /** Claim {@code type} value for assessment tokens. */
     private static final String TYPE_ASSESSMENT = "assessment";
 
+    /** Claim name of the roles. */
+    private static final String CLAIM_ROLES = "roles";
+
+    /** Claim name of the organization. */
+    private static final String CLAIM_ORG_ID = "org_id";
+
+    /** Claim {@code type} value for agent tokens. */
+    private static final String TYPE_AGENT = "agent";
+
     /** Claim {@code type} value for refresh tokens. */
     private static final String TYPE_REFRESH = "refresh";
 
@@ -75,6 +84,12 @@ public final class TokenClaims {
     /** Explicit issue time for assessment tokens. */
     private final Instant issuedAt;
 
+    /** Agent token id for agent tokens ({@code pat_id}). */
+    private final String patId;
+
+    /** Agent client for agent tokens ({@code client_id}). */
+    private final String clientId;
+
     /** JWT id ({@code jti}). */
     private final String jwtId;
 
@@ -94,6 +109,8 @@ public final class TokenClaims {
         this.attemptId = builder.attemptId;
         this.expiresAt = builder.expiresAt;
         this.issuedAt = builder.issuedAt;
+        this.patId = builder.patId;
+        this.clientId = builder.clientId;
         this.jwtId = builder.jwtId;
     }
 
@@ -208,6 +225,41 @@ public final class TokenClaims {
     }
 
     /**
+     * Starts a builder for an agent token. The roles are fixed to {@code PROFESSOR} and the
+     * audience to the gateway: neither is a parameter, so no caller can widen them.
+     *
+     * @param professorId the professor who owns the personal access token
+     * @param organizationId the organization of the token, never null
+     * @param patId the personal access token id
+     * @param clientId the agent client recorded on the token
+     * @param scopes the token scopes
+     * @param accountStatus the owner's current account status
+     * @param issuedAt the issue time
+     * @param expiresAt the exact token expiration
+     * @return the pre-filled agent token builder
+     */
+    public static Builder forAgent(UUID professorId, UUID organizationId, UUID patId, String clientId,
+                                   Set<String> scopes, AccountStatus accountStatus,
+                                   Instant issuedAt, Instant expiresAt) {
+        Builder builder = new Builder(TYPE_AGENT, Objects.requireNonNull(professorId, "professorId").toString());
+        builder.organizationId = Objects.requireNonNull(organizationId, "organizationId").toString();
+        builder.patId = Objects.requireNonNull(patId, "patId").toString();
+        builder.clientId = Objects.requireNonNull(clientId, "clientId");
+        builder.roles = List.of(Role.PROFESSOR.name());
+        builder.audience = AgentScopes.AUDIENCE;
+        builder.scope = AgentScopes.join(Objects.requireNonNull(scopes, "scopes"));
+        if (builder.scope.isBlank()) {
+            throw new IllegalArgumentException("An agent token requires at least one scope");
+        }
+        builder.accountStatus = Objects.requireNonNull(accountStatus, "accountStatus").name();
+        builder.passwordChangeRequired = false;
+        builder.onboardingPending = false;
+        builder.issuedAt = Objects.requireNonNull(issuedAt, "issuedAt");
+        builder.expiresAt = Objects.requireNonNull(expiresAt, "expiresAt");
+        return builder;
+    }
+
+    /**
      * Materializes the claim set ready for signing.
      *
      * @param issuer the token issuer
@@ -215,31 +267,32 @@ public final class TokenClaims {
      * @return the JWT claims set
      */
     public JWTClaimsSet toClaimsSet(String issuer, Duration lifetime) {
-        Instant now = TYPE_ASSESSMENT.equals(type) ? issuedAt : Instant.now();
+        Instant now = hasExplicitTimes() ? issuedAt : Instant.now();
         JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder()
                 .issuer(Objects.requireNonNull(issuer, "issuer"))
                 .subject(subject)
                 .claim("type", type)
                 .jwtID(jwtId)
                 .issueTime(Date.from(now))
-                .expirationTime(Date.from(TYPE_ASSESSMENT.equals(type)
-                        ? expiresAt : now.plus(Objects.requireNonNull(lifetime, "lifetime"))));
+                .expirationTime(Date.from(expiryFor(now, lifetime)));
 
         if (TYPE_USER.equals(type)) {
             addUserClaims(claims);
         } else if (TYPE_REFRESH.equals(type)) {
             claims.claim("sid", sessionId);
             if (organizationId != null) {
-                claims.claim("org_id", organizationId);
+                claims.claim(CLAIM_ORG_ID, organizationId);
             }
         } else if (TYPE_SERVICE.equals(type)) {
-            claims.claim("roles", roles).audience(audience).claim("scope", scope);
+            claims.claim(CLAIM_ROLES, roles).audience(audience).claim("scope", scope);
             if (organizationId != null) {
-                claims.claim("org_id", organizationId);
+                claims.claim(CLAIM_ORG_ID, organizationId);
             }
             if (onBehalfOf != null) {
                 claims.claim("on_behalf_of", onBehalfOf);
             }
+        } else if (TYPE_AGENT.equals(type)) {
+            addAgentClaims(claims);
         } else {
             claims.claim("aud", audience).claim("scope", scope).claim("aid", attemptId);
         }
@@ -247,14 +300,30 @@ public final class TokenClaims {
         return claims.build();
     }
 
+    private Instant expiryFor(Instant now, Duration lifetime) {
+        return hasExplicitTimes() ? expiresAt : now.plus(Objects.requireNonNull(lifetime, "lifetime"));
+    }
+
+    // Assessment and agent tokens are signed with the exact times their issuer chose.
+    private boolean hasExplicitTimes() {
+        return TYPE_ASSESSMENT.equals(type) || TYPE_AGENT.equals(type);
+    }
+
+    private void addAgentClaims(JWTClaimsSet.Builder claims) {
+        claims.claim("aud", audience).claim(CLAIM_ORG_ID, organizationId).claim("pat_id", patId)
+                .claim("client_id", clientId).claim("scope", scope).claim(CLAIM_ROLES, roles)
+                .claim("est", accountStatus).claim("pwd", passwordChangeRequired)
+                .claim("onb", onboardingPending);
+    }
+
     private void addUserClaims(JWTClaimsSet.Builder claims) {
-        claims.claim("roles", roles)
+        claims.claim(CLAIM_ROLES, roles)
                 .claim("sid", sessionId)
                 .claim("est", accountStatus)
                 .claim("pwd", passwordChangeRequired)
                 .claim("onb", onboardingPending);
         if (organizationId != null) {
-            claims.claim("org_id", organizationId);
+            claims.claim(CLAIM_ORG_ID, organizationId);
         }
         if (support) {
             claims.claim("support", true);
@@ -371,6 +440,12 @@ public final class TokenClaims {
 
         /** Explicit issue time for assessment tokens. */
         private Instant issuedAt;
+
+        /** Agent token id ({@code pat_id}). */
+        private String patId;
+
+        /** Agent client ({@code client_id}). */
+        private String clientId;
 
         /** JWT id ({@code jti}). */
         private String jwtId = UUID.randomUUID().toString();

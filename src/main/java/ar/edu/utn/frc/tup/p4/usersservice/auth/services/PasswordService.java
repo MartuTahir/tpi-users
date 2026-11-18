@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.AgentTokenRevoker;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SecondaryResetResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
@@ -65,6 +66,8 @@ public class PasswordService {
     private final AccountEventPublisher events;
     /** Kafka topic names. */
     private final KafkaTopicsProperties topics;
+    /** Revokes the agent tokens of an account whose password changed. */
+    private final AgentTokenRevoker agentTokens;
 
     /**
  * @param credentialService reads and updates stored user credentials
@@ -75,17 +78,20 @@ public class PasswordService {
  * @param accountEventPublisher writes domain events to the outbox
  * @param kafkaTopicsProperties Kafka topic names
  * @param frontendUrlValue base URL used to build the reset link
+ * @param agentTokenRevoker revokes agent tokens when the password changes
  */
     public PasswordService(CredentialService credentialService, EphemeralTokenService ephemeralTokenService,
                            TokenStore tokenStore, NotificationEventPublisher notificationPublisher,
                            RateLimitProperties rateLimitProperties,
                            AccountEventPublisher accountEventPublisher,
                            KafkaTopicsProperties kafkaTopicsProperties,
-                           @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrlValue) {
+                           @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrlValue,
+                           AgentTokenRevoker agentTokenRevoker) {
         this.credentials = credentialService; this.ephemeralTokens = ephemeralTokenService;
         this.store = tokenStore; this.mails = notificationPublisher;
         this.rate = rateLimitProperties; this.frontendUrl = frontendUrlValue;
         this.events = accountEventPublisher; this.topics = kafkaTopicsProperties;
+        this.agentTokens = agentTokenRevoker;
     }
 
     /**
@@ -108,6 +114,7 @@ public class PasswordService {
         credentials.updatePassword(userId, newPassword);
         publishPasswordChanged(userId, PasswordChangedPayload.Trigger.USER_CHANGE);
         store.deleteSession(userId);     // Close old sessions.
+        agentTokens.revokeAllForUser(userId, AgentTokenRevoker.Reason.PASSWORD_CHANGED);
     }
 
     /**
@@ -263,6 +270,7 @@ public class PasswordService {
         publishPasswordChanged(userId, PasswordChangedPayload.Trigger.PASSWORD_RESET);
         store.deleteSession(userId);   // Stays in-transaction as before: evicting a session
                                        // when the password did not persist is safe direction.
+        agentTokens.revokeAllForUser(userId, AgentTokenRevoker.Reason.PASSWORD_CHANGED);
     }
 
     // Written in the same transaction as the new hash: a change that rolls

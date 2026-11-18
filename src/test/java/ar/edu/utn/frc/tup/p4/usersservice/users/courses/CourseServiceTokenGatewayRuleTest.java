@@ -53,7 +53,7 @@ class CourseServiceTokenGatewayRuleTest {
         server.start();
         JwtProperties jwt = new JwtProperties("users-service",
                 Duration.ofMinutes(15), Duration.ofDays(7), Duration.ofMinutes(5), Duration.ofHours(1),
-                "unused-private-key", "unused-public-keys", "gateway-rule-key", Duration.ofMinutes(5));
+                "unused-private-key", "unused-public-keys", "gateway-rule-key", Duration.ofMinutes(5), Duration.ofMinutes(10));
         var provider = new InternalServiceTokenProvider(new TokenService(keyProvider(), jwt), jwt, "users-service");
         client = new CourseRosterClient(provider, new CourseClientProperties(
                 "http://127.0.0.1:" + server.getAddress().getPort(), PATH, "course-service",

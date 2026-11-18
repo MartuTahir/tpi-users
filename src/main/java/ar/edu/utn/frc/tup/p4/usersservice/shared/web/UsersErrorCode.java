@@ -196,6 +196,10 @@ public enum UsersErrorCode {
     USERS_TOTP_SETUP_CONFLICT(ErrorTypes.TOTP_SETUP_CONFLICT, HttpStatus.CONFLICT),
     /** The password confirming a sensitive action is wrong. */
     USERS_INVALID_PASSWORD(ErrorTypes.INVALID_PASSWORD, HttpStatus.BAD_REQUEST),
+    /** An agent token cannot be exchanged; the cause is never told apart. */
+    USERS_AGENT_TOKEN_INVALID(ErrorTypes.AGENT_TOKEN_INVALID, HttpStatus.UNAUTHORIZED),
+    /** The account cannot hold agent tokens. */
+    USERS_AGENT_ACCOUNT_INELIGIBLE(ErrorTypes.AGENT_ACCOUNT_INELIGIBLE, HttpStatus.FORBIDDEN),
     /** The accepted terms are not the current ones; {@code currentVersion}. */
     USERS_TERMS_VERSION_OUTDATED(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
     /** A GESTOR or ADMIN tried to deactivate their own account; {@code role}. */

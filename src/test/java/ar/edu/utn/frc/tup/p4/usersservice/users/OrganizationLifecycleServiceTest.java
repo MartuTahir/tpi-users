@@ -34,9 +34,12 @@ class OrganizationLifecycleServiceTest {
     private final OrganizationStatusPublisher statuses = mock(OrganizationStatusPublisher.class);
     private final KafkaTopicsProperties topics = new KafkaTopicsProperties(
             "users.events", "notifications.events", "identity.audit.events", "courses.events");
+    private final ar.edu.utn.frc.tup.p4.usersservice.shared.security.AgentTokenRevoker agentTokens =
+            org.mockito.Mockito.mock(ar.edu.utn.frc.tup.p4.usersservice.shared.security.AgentTokenRevoker.class);
     private final OrganizationLifecycleService service = new OrganizationLifecycleService(
             organizations, users, ephemeral, events, topics, statuses,
-            org.mockito.Mockito.mock(ar.edu.utn.frc.tup.p4.usersservice.users.permissions.AdministratorGuard.class));
+            org.mockito.Mockito.mock(ar.edu.utn.frc.tup.p4.usersservice.users.permissions.AdministratorGuard.class),
+            agentTokens);
 
     @AfterEach
     void clearTransactionSynchronization() {
@@ -65,6 +68,8 @@ class OrganizationLifecycleServiceTest {
         TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
         verify(ephemeral).deleteSession(firstUserId);
         verify(ephemeral).deleteSession(secondUserId);
+        verify(agentTokens).revokeAllForOrganization(organizationId,
+                ar.edu.utn.frc.tup.p4.usersservice.shared.security.AgentTokenRevoker.Reason.ORGANIZATION_SUSPENDED);
     }
 
     @Test

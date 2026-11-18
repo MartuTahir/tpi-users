@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.AgentTokenRevoker;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountCreatedByAdminPayload;
@@ -81,6 +82,8 @@ public class UserService {
     private final PasswordEncoder encoder;
     /** Ephemeral token service (2FA, one-time tokens). */
     private final EphemeralTokenService ephemeral;
+    /** Revokes agent tokens when an account is deactivated or changes role. */
+    private final AgentTokenRevoker agentTokens;
     /** Publisher of account lifecycle events. */
     private final AccountEventPublisher events;
     /** Kafka topic names. */
@@ -139,6 +142,7 @@ public class UserService {
      * @param actorPermissions effective permissions of the acting person
      * @param publicRefCodec opaque reference of an account
      * @param userUpsertedPublisher publishes the directory copy of an account
+     * @param agentTokenRevoker revokes agent tokens when an account is deactivated or changes role
      */
     // 13 dependencies: one @param per field exceeds PMD's 6-line CommentSize cap.
     public UserService(UserRepository repository, CredentialService credentialService,
@@ -149,8 +153,10 @@ public class UserService {
                        GitProviderLinkService gitLinkService, ProfileImageStorage imageStorage,
                        TermsAcceptanceRecorder termsAcceptanceRecorder, Clock systemClock,
                        ActorPermissions actorPermissions, PublicRefCodec publicRefCodec,
-                       UserUpsertedPublisher userUpsertedPublisher) {
+                       UserUpsertedPublisher userUpsertedPublisher,
+                       AgentTokenRevoker agentTokenRevoker) {
         this.repo = repository;
+        this.agentTokens = agentTokenRevoker;
         this.credentials = credentialService;
         this.encoder = passwordEncoder;
         this.ephemeral = ephemeralTokenService;
@@ -685,6 +691,7 @@ public class UserService {
         // any session created before the commit is gone once it lands, and any
         // login after the commit already sees the deactivated row.
         deleteSessionAfterCommit(targetId);
+        agentTokens.revokeAllForUser(targetId, AgentTokenRevoker.Reason.ACCOUNT_DEACTIVATED);
 
         events.publish(topics.usersEvents(), targetId.toString(), "ACCOUNT_DEACTIVATED", 1,
                 USER_AGGREGATE, targetId,
@@ -757,6 +764,7 @@ public class UserService {
         // login reads the still-committed old role and issues a fresh session
         // that this call never sees.
         deleteSessionAfterCommit(targetId);
+        agentTokens.revokeAllForUser(targetId, AgentTokenRevoker.Reason.ROLE_CHANGED);
     }
 
     /**
