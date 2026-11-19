@@ -23,6 +23,8 @@ import java.util.Map;
 /**
  * Enforces a maximum request body size across both fixed-length and chunked
  * requests, answering HTTP 413 {@code PAYLOAD_TOO_LARGE} in {@code problem+json}.
+ * Creating or editing a terms-version draft has its own, larger limit: the
+ * body carries the full text of every role in every locale at once.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 1)
@@ -31,17 +33,29 @@ public class RequestBodyLimitFilter extends OncePerRequestFilter {
     /** Maximum allowed request body size in bytes. */
     private final long maxBodyBytes;
 
+    /** Maximum body size in bytes to create or edit a terms-version draft. */
+    private final long termsVersionMaxBodyBytes;
+
+    /** Exact path of the terms-version collection. */
+    private final String termsVersionsPath;
+
     /** Writes the 413 problem body. */
     private final ProblemJsonWriter problemWriter;
 
     /**
      * @param configuredMaxBodyBytes maximum allowed request body size in bytes
+     * @param configuredTermsVersionMaxBodyBytes maximum terms-version body size
+     * @param privatePath prefix of the private API
      * @param writer writes the problem body of the rejection
      */
     public RequestBodyLimitFilter(
             @Value("${app.http.max-body-bytes:262144}") long configuredMaxBodyBytes,
+            @Value("${app.http.terms-version-max-body-bytes:1048576}") long configuredTermsVersionMaxBodyBytes,
+            @Value("${app.api.private-path}") String privatePath,
             ProblemJsonWriter writer) {
         this.maxBodyBytes = configuredMaxBodyBytes;
+        this.termsVersionMaxBodyBytes = configuredTermsVersionMaxBodyBytes;
+        this.termsVersionsPath = privatePath + "/admin/legal/terms-versions";
         this.problemWriter = writer;
     }
 
@@ -55,23 +69,44 @@ public class RequestBodyLimitFilter extends OncePerRequestFilter {
     protected void doFilterInternal(@NonNull HttpServletRequest req,
                                     @NonNull HttpServletResponse res,
                                     @NonNull FilterChain chain) throws ServletException, IOException {
-        if (req.getContentLengthLong() > maxBodyBytes) {
-            writeBodyTooLarge(req, res);
+        long limit = limitFor(req);
+        if (req.getContentLengthLong() > limit) {
+            writeBodyTooLarge(req, res, limit);
             return;
         }
-        HttpServletRequest boundedRequest = new BoundedBodyRequestWrapper(req, maxBodyBytes);
+        HttpServletRequest boundedRequest = new BoundedBodyRequestWrapper(req, limit);
         try {
             chain.doFilter(boundedRequest, res);
         } catch (IOException | ServletException | RuntimeException ex) {
             if (isBodyLimitExceeded(ex)) {
                 if (!res.isCommitted()) {
                     res.resetBuffer();
-                    writeBodyTooLarge(req, res);
+                    writeBodyTooLarge(req, res, limit);
                 }
                 return;
             }
             throw ex;
         }
+    }
+
+    /**
+     * Only an exact match gets the larger limit: anything unexpected keeps
+     * the default.
+     *
+     * @param req the incoming HTTP request
+     * @return the body limit of this request, in bytes
+     */
+    private long limitFor(HttpServletRequest req) {
+        String path = req.getRequestURI();
+        boolean createsDraft = "POST".equals(req.getMethod()) && termsVersionsPath.equals(path);
+        boolean editsDraft = "PATCH".equals(req.getMethod()) && isSingleTermsVersion(path);
+        return createsDraft || editsDraft ? termsVersionMaxBodyBytes : maxBodyBytes;
+    }
+
+    private boolean isSingleTermsVersion(String path) {
+        String prefix = termsVersionsPath + "/";
+        return path.startsWith(prefix) && path.length() > prefix.length()
+                && path.indexOf('/', prefix.length()) < 0;
     }
 
     /**
@@ -98,10 +133,10 @@ public class RequestBodyLimitFilter extends OncePerRequestFilter {
         return false;
     }
 
-    private void writeBodyTooLarge(HttpServletRequest req, HttpServletResponse res)
+    private void writeBodyTooLarge(HttpServletRequest req, HttpServletResponse res, long limit)
             throws IOException {
         problemWriter.write(req, res, UsersErrorCode.PAYLOAD_TOO_LARGE, "Invalid request",
-                "The request body exceeds the maximum allowed size.", Map.of("max", maxBodyBytes));
+                "The request body exceeds the maximum allowed size.", Map.of("max", limit));
     }
 
     /** Internal signal thrown as soon as a stream read would pass the byte cap. */

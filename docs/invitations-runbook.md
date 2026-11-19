@@ -129,18 +129,58 @@ ORDER BY created_at;
 
 ## Panel rows stuck in QUEUED / "sin confirmación"
 
-The panel belongs to Cursos. A row in `QUEUED` for more than 15 minutes without
-a delivery result is shown as "no confirmation", because E5
-(`MAIL_DELIVERY_RESULT`) is not implemented yet (issue #74). Usuarios is not the
-source of truth: check that the E2 classification and the E4 mail are
-`PUBLISHED` in `outbox_events`; if they are, the pending part is on the
-Notifications/Cursos side.
+The panel belongs to Cursos, and both services consume the same E5
+(`MAIL_DELIVERY_RESULT`). Usuarios records the result on the invitation token to
+close the loop, but does not rebuild the panel from it. A row still `QUEUED`
+means one of:
+
+- Notifications never published an E5 for the E4: check that the mail row is
+  `PUBLISHED` in `outbox_events` (see above). The pending part is then on the
+  Notifications side.
+- Usuarios discarded the result. `GET` the token in Redis by the SHA-256 of the
+  link and look at `deliveryStatus`. It stays `QUEUED` when the mail index
+  (`invit:mail:{mailEventId}`) is gone: the E4 id never reached this service, or
+  the link was already rotated, redeemed, revoked or expired. The panel and the
+  token disagreeing points to the Cursos consumer.
+
+Expired is not a status: it is derived from `expiresAt`, and a result that
+arrives after it is dropped.
+
+The `invit:mail:{mailEventId}` index is deleted with the link: redeeming,
+revoking or rotating drops it in the same flow, so a missing index on a dead
+link is expected and not a leak. The index is also written only after the token
+accepted the mail id, so a link revoked while its mail was being queued leaves
+no index at all. A result that finds the token consumed or revoked between its
+read and its write cannot recreate it: the write is a compare-and-set. If that
+race repeats five times the listener logs `INVITATION_DELIVERY_CONTENDED` and
+throws `InvitationDeliveryContendedException`; the claim rolls back and Kafka
+redelivers, so the result is applied on the next attempt. A handful of those
+lines during a burst of redemptions is normal; a sustained stream is not and
+points to a hot link being rewritten constantly.
+
+A result for a mail this service never queued (another service's mail on the
+shared topic) is ignored before the claim: `processed_events` does not grow with
+it, and `MAIL_DELIVERY_RESULT_FOREIGN` at debug level is the expected line.
+
+If a result still ends in `notifications.events.DLT` (poison, or every retry
+lost the compare-and-set), republish it from the DLT after the hot link has
+settled: the claim was rolled back, so the replay applies the result exactly
+once. Never edit the payload; `mail_event_id` is the join.
+
+A `BOUNCED` or `FAILED` result is applied even when the relay's `occurred_at`
+is a few seconds behind the previous one; the stored `deliveryUpdatedAt` never
+moves back. Do not read that as a clock bug.
 
 ## Courses does not answer the roster check
 
 `redeem` answers `503 course-unavailable` and consumes nothing: neither the
 token nor a code attempt. The student can retry. Repeated 503s point to the
 gateway/Courses path (`users.courses.*`), not to Usuarios.
+
+Student registration and pending-course reconciliation send the trusted account
+organization as the `organization_id` query parameter on the Courses roster
+lookup. Courses requires this scope for service callers; an older Courses build
+that ignores the extra parameter remains compatible.
 
 ## TTL review
 

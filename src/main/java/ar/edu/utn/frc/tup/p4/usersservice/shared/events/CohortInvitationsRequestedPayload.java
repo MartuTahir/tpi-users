@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.events;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 import java.util.List;
 import java.util.UUID;
 
@@ -15,6 +17,7 @@ import java.util.UUID;
  * @param linkTtlSeconds TTL Cursos asks for; Usuarios clamps it
  * @param resend whether links already sent must be replaced
  * @param entries mail and roster entry of each candidate
+ * @param organizationId optional course origin supplied by Courses
  */
 @SuppressWarnings("PMD.CommentSize") // One @param line per component exceeds the cap.
 public record CohortInvitationsRequestedPayload(
@@ -23,7 +26,16 @@ public record CohortInvitationsRequestedPayload(
         String courseName,
         long linkTtlSeconds,
         boolean resend,
-        List<InvitationEntryPayload> entries) {
+        List<InvitationEntryPayload> entries,
+        @JsonProperty("organization_id") UUID organizationId) {
+
+    /** Keeps the current Courses event shape compatible while its source is absent. */
+    public CohortInvitationsRequestedPayload(UUID legacyBatchId, UUID legacyCourseCohortId,
+                                             String legacyCourseName, long legacyLinkTtlSeconds,
+                                             boolean legacyResend, List<InvitationEntryPayload> legacyEntries) {
+        this(legacyBatchId, legacyCourseCohortId, legacyCourseName, legacyLinkTtlSeconds,
+                legacyResend, legacyEntries, null);
+    }
 
     /**
      * One roster row to invite.

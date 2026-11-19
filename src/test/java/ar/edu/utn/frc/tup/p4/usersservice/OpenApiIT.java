@@ -65,11 +65,19 @@ class OpenApiIT extends AbstractIntegrationTest {
      */
     private static final List<String> RUTAS = List.of(
             "/api/users/public/auth/login",
+            "/api/users/public/auth/google",
+            "/api/users/public/auth/2fa/alternate",
             "/api/users/public/auth/2fa/verify",
             "/api/users/public/auth/refresh",
             "/api/users/public/auth/token",
             "/api/users/public/auth/password/reset",
+            "/api/users/public/auth/password/reset/secondary",
             "/api/users/public/auth/password/reset/confirm",
+            "/api/users/public/platform/login",
+            "/api/users/public/platform/google",
+            "/api/users/public/platform/2fa/verify",
+            "/api/users/public/platform/password/reset",
+            "/api/users/public/organizations/{slug}",
             "/api/users/public/registration/student",
             "/api/users/public/registration/professor",
             "/api/users/public/registration/activate",
@@ -101,6 +109,8 @@ class OpenApiIT extends AbstractIntegrationTest {
             "/api/users/profile/mini/by-ids",
             "/api/users/profile/{id}/git-author",
             "/api/users",
+            "/api/users/admin-contacts",
+            "/api/users/admin/stats",
             "/api/users/{id}",
             "/api/users/{id}/access-history",
             "/api/users/{id}/role",
@@ -141,10 +151,25 @@ class OpenApiIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void account_directories_document_search_paging_and_legacy_organization_shape() throws Exception {
+        JsonNode spec = JSON.readTree(get(SPEC).body());
+        JsonNode organization = spec.path("paths").path("/api/users").path("get");
+        JsonNode platform = spec.path("paths").path("/api/users/platform/accounts").path("get");
+
+        assertThat(organization.path("parameters").toString()).contains("\"name\":\"q\"")
+                .contains("\"name\":\"page\"").contains("\"name\":\"size\"");
+        assertThat(organization.path("description").asText()).contains("Always paginated")
+                .contains("total_elements").contains("role").contains("account status");
+        assertThat(platform.path("parameters").toString()).contains("\"name\":\"q\"")
+                .contains("\"name\":\"page\"").contains("\"name\":\"size\"");
+        assertThat(platform.path("description").asText()).contains("first name")
+                .contains("e-mail").contains("role").contains("status");
+    }
+
+    @Test
     void batch_mini_profile_documents_alternative_security_and_row_variants() throws Exception {
         JsonNode spec = JSON.readTree(get(SPEC).body());
         JsonNode operation = spec.path("paths").path("/api/users/profile/mini/by-ids").path("post");
-
         assertThat(operation.isMissingNode()).isFalse();
 
         JsonNode security = operation.path("security");
@@ -192,6 +217,26 @@ class OpenApiIT extends AbstractIntegrationTest {
         assertThat(parameters.toString()).contains("\"name\":\"entity_id\"")
                 .contains("\"name\":\"entityId\"")
                 .contains("entity_id takes precedence");
+    }
+
+    @Test
+    void audit_documents_the_sort_parameter_with_its_fields() throws Exception {
+        JsonNode parameters = JSON.readTree(get(SPEC).body())
+                .path("paths").path("/api/users/admin/audit").path("get").path("parameters");
+
+        JsonNode sort = null;
+        int declared = 0;
+        for (JsonNode parameter : parameters) {
+            if ("sort".equals(parameter.path("name").asText())) {
+                sort = parameter;
+                declared++;
+            }
+        }
+        // Once: the paging resolver also knows a `sort`, and it must not shadow this one.
+        assertThat(declared).isEqualTo(1);
+        assertThat(sort.path("schema").path("type").asText()).isEqualTo("string");
+        assertThat(sort.path("description").asText())
+                .contains("changed_at", "actor", "action", "entity", "subject", "asc|desc");
     }
 
     @Test
@@ -353,6 +398,16 @@ class OpenApiIT extends AbstractIntegrationTest {
         assertThat(schema.has("user_id")).isTrue();
         assertThat(schema.has("github_username")).isTrue();
         assertThat(schema.has("author_email")).isTrue();
+    }
+
+    @Test
+    void admin_contacts_documents_names_only_rows() throws Exception {
+        JsonNode properties = JSON.readTree(get(SPEC).body())
+                .at("/components/schemas/AdminContactResponse/properties");
+
+        List<String> names = new java.util.ArrayList<>();
+        properties.fieldNames().forEachRemaining(names::add);
+        assertThat(names).containsExactlyInAnyOrder("id", "first_names", "last_names");
     }
 
     @Test

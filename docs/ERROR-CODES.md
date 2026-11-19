@@ -167,6 +167,8 @@ Produced by the exception handler and the security chain for anything that is no
 | `ROUTE_NOT_FOUND` | 404 | `route-not-found` | — | The route does not exist, or the resource behind a lookup route is not there (e.g. mini profile). Never a 401. | Show a not-found state; never log the user out. |
 | `UNAUTHENTICATED` | 401 | `not-authenticated` | — | No validated identity: the security chain or an unauthenticated caller. | Close the local session and go to login (same branch as `USERS_SESSION_CLOSED`). |
 | `FORBIDDEN` | 403 | `access-denied` | — | The caller is known but not allowed to do this. | Show the no-permission message; do not log out. |
+| `ORGANIZATION_MISMATCH` | 403 | `organization-mismatch` | — | The `organization_id` query parameter differs from the signed organization forwarded by the gateway. | Do not log out: refresh the organization context and retry with the current one. |
+| `ORGANIZATION_REQUIRED` | 403 | `organization-required` | — | A service call to a tenant route carries no signed organization context. | Do not log out: the caller must use a service token with `org_id`. |
 | `CONFLICT` | 409 | `conflict` | — | A write conflicts with existing data that is not an e-mail or a legajo (a setting changed concurrently, or a uniqueness violation on an unknown index). | Ask the user to reload and retry. |
 | `INTERNAL_ERROR` | 500 | `internal-error` | — | Unexpected failure (any other 5xx). The body carries no internal detail. | Show the generic error; offer to retry; log `request_id`. |
 | `SERVICE_UNAVAILABLE` | 503 | `service-unavailable` | `dependency` (string; only on the variants below) | A dependency did not answer. Variants by `type`: `service-unavailable` (default, no params), `storage-unavailable` (`dependency: storage`), `course-unavailable` (`dependency: courses`), `google-unavailable` (`dependency: google`). Users sends no `Retry-After` here; the gateway adds one when its circuit breaker answers. | Retry once after a short wait (honor `Retry-After` / `retryAfterSeconds` when present), then show the unavailable message. |
@@ -176,6 +178,12 @@ Status passthrough: a Spring `ErrorResponse` with a status that has no dedicated
 code is answered with its own status and the code of its class, that is,
 `VALIDATION_ERROR` for any other 4xx (`type` `validation`) and `INTERNAL_ERROR`
 for any other 5xx.
+
+### Ephemeral notes (1)
+
+| `code` | HTTP | `type` | `params` | When it happens | What the frontend should do |
+|---|---|---|---|---|---|
+| `USERS_NOTES_UNAVAILABLE` | 503 | `notes-unavailable` | — | Ephemeral storage or its rate limiter is unavailable. | Preserve the draft, show a localized Notes error by type, and offer an explicit retry. |
 
 ### Session & account (17)
 
@@ -187,6 +195,7 @@ Authentication, the account gates (three of the 403 gates are also emitted by th
 | `USERS_SESSION_CLOSED` | 401 | `session-closed` | — | The session is no longer active (logout, refresh-token reuse, revoked family). Also emitted by the gateway. | Clear the local session and go to login. |
 | `USERS_SESSION_SUPERSEDED` | 401 | `session-superseded` | — | Legacy single-session contract (another device signed in). Defined and deprecated: no endpoint emits it today. | Keep the branch (same as session closed) until the code is removed. |
 | `USERS_PENDING_ACCOUNT` | 403 | `pending-account` | `accountStatus` (string: `PENDING_EMAIL`, `PENDING_COURSE`, `ACTIVE`, `DEACTIVATED`); root copy `account_status` | The account is not active. Also emitted by the gateway (`AccountStateGuard`). | Go to the account-pending screen; use `accountStatus` to pick its text. |
+| `USERS_ACCOUNT_SUSPENDED` | 403 | `account-suspended` | — | A platform operator suspended the account. Login (after the password checks out), Google login, second factor (emergency codes included) and alternate codes refuse it, and the fine gate answers it instead of `pending-account`. A suspension deletes the account's sessions, so refresh normally answers `session-closed` and only answers this in a race. `GET /me` skips the gate and reports `account_status: SUSPENDED`. A reactivation lifts it. | Clear the session and go to the login screen with a suspension notice; never the account-pending screen. |
 | `USERS_PASSWORD_CHANGE_REQUIRED` | 403 | `password-change-required` | — | The password must be changed before anything else. Also emitted by the gateway. | Go to the change-password screen. |
 | `USERS_ONBOARDING_PENDING` | 403 | `onboarding-pending` | — | The onboarding is not complete. Also emitted by the gateway. | Go to the onboarding screen. |
 | `USERS_LAST_ADMIN` | 409 | `last-admin` | — | The operation would leave the platform without an ADMIN. | Show the inline message; the action is not possible. |
@@ -218,6 +227,21 @@ Sign-up, the e-mail whitelist and duplicates.
 | `USERS_EMAIL_WHITELISTED_UNDER_OTHER_ROLE` | 400 | `validation` | — | The e-mail of the request is already whitelisted under another role. | Show the inline message; handle it from the whitelist. |
 | `USERS_WHITELIST_REQUEST_ALREADY_RESOLVED` | 400 | `validation` | — | The whitelist request was already approved or rejected. | Refresh the request list. |
 
+### Permissions & organization access (7)
+
+Permission assignment and organization-administration rules.
+
+| `code` | HTTP | `type` | `params` | When it happens | What the frontend should do |
+|---|---|---|---|---|---|
+| `USERS_PERMISSION_ESCALATION` | 403 | `permission-escalation` | — | A change would give an account a permission the actor does not hold. | Keep the change disabled and show the access-denied message. |
+| `USERS_UNKNOWN_PERMISSION` | 422 | `unknown-permission` | — | A permission code is not present in the closed catalogue. The base pack edits (`/platform/base-packs/{key}/permissions/{code}`) answer it with 400, since the code is in the path. | Reload the catalogue and report a configuration mismatch. |
+| `USERS_PERMISSION_WRONG_SCOPE` | 422 | `permission-wrong-scope` | — | A permission or pack belongs to a different account scope. | Do not retry the same assignment. |
+| `USERS_LAST_ORG_ADMIN` | 409 | `last-org-admin` | — | An operation would leave an organization without an active administrator. | Keep the action disabled until another administrator is assigned. |
+| `USERS_PERMISSION_CONFLICT` | 409 | `permission-conflict` | — | A permission change conflicts with the current pack or grant state. | Reload effective access and retry if the conflict is resolved. |
+| `USERS_PERMISSION_PACK_NAME_TAKEN` | 409 | `permission-pack-name-taken` | — | Another live pack of the same scope, or a system pack it can see, already has that name. Case and accents do not count. | Ask for a different name. |
+| `USERS_ORGANIZATION_NAME_TAKEN` | 409 | `organization-name-taken` | `name` | Another organization already has that name when one is created. Case and accents do not count. | Ask for a different name. |
+| `USERS_ORGANIZATION_SLUG_TAKEN` | 409 | `organization-slug-taken` | `slug` | The slug already belongs to another organization when one is created. | Ask for a different slug. |
+
 ### Git provider linking (10)
 
 Linking a GitHub or Bitbucket account to the user.
@@ -235,9 +259,9 @@ Linking a GitHub or Bitbucket account to the user.
 | `USERS_GITHUB_EMAIL_PERMISSION_REQUIRED` | 502 | `github-email-permission-required` | `provider` (string, always `GITHUB`) | The GitHub e-mail permission was not granted. | Ask the user to grant it and retry. |
 | `USERS_GITHUB_EMAIL_MISMATCH` | 409 | `github-email-mismatch` | `provider` (string), `providerUsername` (string), `providerEmail` (string, masked `r***@domain`), `accountEmail` (string, masked); root copies `provider`, `provider_username`, `provider_email`, `account_email` | The verified provider e-mail differs from the account e-mail. Both addresses arrive masked. Used for Bitbucket too, despite the name. | Show the masked addresses and tell the user to fix the e-mail at the provider. |
 
-### Avatar, banner & assets (11)
+### Avatar, banner, logo & assets (13)
 
-Uploads. The three `INVALID_*` codes carry the same media rejection params (see below the table).
+Uploads. The four `INVALID_*` codes carry the same media rejection params (see below the table).
 
 | `code` | HTTP | `type` | `params` | When it happens | What the frontend should do |
 |---|---|---|---|---|---|
@@ -247,13 +271,15 @@ Uploads. The three `INVALID_*` codes carry the same media rejection params (see 
 | `USERS_INVALID_BANNER` | 400 | `invalid-banner` | media rejection params (below) | The banner has a disallowed type, size or content. | Explain next to the banner using `reason`, `allowedTypes`, `max`. |
 | `USERS_BANNER_NOT_UPLOADED` | 404 | `banner-not-uploaded` | — | No banner object was uploaded for that key. | Upload again. |
 | `USERS_BANNER_CONFLICT` | 409 | `banner-conflict` | — | Another banner change was saved first. | Reload the profile and retry. |
+| `USERS_INVALID_LOGO` | 400 | `invalid-logo` | media rejection params (below) | The organization logo has a disallowed type, size (max 2 MiB) or content. | Explain next to the logo using `reason`, `allowedTypes`, `max`. |
+| `USERS_LOGO_NOT_UPLOADED` | 400 | `logo-not-uploaded` | — | No logo object was uploaded for that key. | Upload again. |
 | `USERS_INVALID_ASSET` | 400 | `invalid-asset` | media rejection params (below) | The asset has a disallowed type, size or content. | Explain using `reason`, `allowedTypes`, `max`. |
 | `USERS_ASSET_NOT_UPLOADED` | 400 | `asset-not-uploaded` | — | No asset object was uploaded for that key. | Upload again. |
 | `USERS_ASSET_NOT_FOUND` | 404 | `asset-not-found` | — | No asset exists for that hash. | Show a not-found state. |
 | `USERS_ASSET_BUSY` | 429 | `asset-busy` | `retryAfterSeconds` (number; today always 2); root copy `retry_after_seconds`; header `Retry-After` | Asset processing is saturated; nothing was written. | Retry automatically after `retryAfterSeconds`. |
 | `USERS_STORAGE_QUOTA_EXCEEDED` | 507 | `storage-quota-exceeded` | — | The asset storage is full. | Tell the user to free space or contact an admin. |
 
-**Media rejection params** (`USERS_INVALID_AVATAR`, `USERS_INVALID_BANNER`, `USERS_INVALID_ASSET`),
+**Media rejection params** (`USERS_INVALID_AVATAR`, `USERS_INVALID_BANNER`, `USERS_INVALID_LOGO`, `USERS_INVALID_ASSET`),
 present when the rejection has a reason; limits come from configuration, never from the caller's input:
 
 | `reason` (string) | Other params |
@@ -264,7 +290,7 @@ present when the rejection has a reason; limits come from configuration, never f
 
 Some rejections (for instance a missing content type) have no params at all: treat `params` as optional.
 
-### Invitations (2)
+### Invitations (3)
 
 Redeeming a course or staff invitation.
 
@@ -272,6 +298,7 @@ Redeeming a course or staff invitation.
 |---|---|---|---|---|---|
 | `USERS_INVALID_INVITATION` | 404 | `invalid-invitation` | — | The invitation is invalid, expired, used or revoked (one answer for all, anti-enumeration). | Show the message; ask for a new invitation. |
 | `USERS_INVITATION_LOCKED` | 409 | `invitation-locked` | — | Too many wrong course codes burned the invitation. | Ask for a new invitation. |
+| `USERS_INVITATION_NO_LONGER_VALID` | 409 | `invitation-no-longer-valid` | — | A platform invitation could not be completed as issued: whoever invited lost the authority to give its pack, or the pack no longer exists. Nothing was created. | Ask the person who invited for a new invitation. |
 
 ### Secondary e-mail (7)
 
@@ -280,7 +307,8 @@ The backup address and its verification.
 | `code` | HTTP | `type` | `params` | When it happens | What the frontend should do |
 |---|---|---|---|---|---|
 | `USERS_SECONDARY_EMAIL_TAKEN` | 409 | `secondary-email-taken` | — | The backup address belongs to another account. | Show the inline message on the field. |
-| `USERS_INSTITUTIONAL_EMAIL` | 400 | `institutional-email` | — | The backup address must be a personal e-mail, not an institutional one. | Show the inline message on the field. |
+| `USERS_INSTITUTIONAL_EMAIL` | 400 | `institutional-email` | — | The backup or Google address is missing. Any domain is otherwise accepted. | Show the inline message on the field. |
+| `USERS_SAME_AS_MAIN_EMAIL` | 400 | `same-as-main-email` | — | The backup address equals the account's main e-mail (case-insensitive). | Show the inline message on the field. |
 | `USERS_SECONDARY_ALREADY_VERIFIED` | 409 | `secondary-already-verified` | — | The backup address is already verified. | Refresh the profile state. |
 | `USERS_SECONDARY_NOT_FOUND` | 404 | `secondary-not-found` | — | The account has no backup address. | Refresh the profile state. |
 | `USERS_PENDING_MISMATCH` | 400 | `pending-mismatch` | — | The e-mail is not the one waiting for the verification code. | Ask the user to use the pending address or start again. |
@@ -343,11 +371,12 @@ These nine codes appear **only** inside `errors[]` items, never as the top-level
 | `VALIDATION_INVALID_VALUE` | 400 | `validation` | `allowed` (string[], sorted; optional) | The value is not acceptable, e.g. outside a closed set. The value itself is never echoed. | Show the field as invalid; list `allowed` when present. |
 | `USERS_PASSWORD_TOO_COMMON` | 400 | `validation` | — | Field `password`: it is on the list of common passwords. | Show the password-too-common message. |
 | `USERS_PASSWORD_MISMATCH` | 400 | `validation` | — | Field `password_confirmation`: it differs from the password. | Show the mismatch message on the confirmation field. |
+| `USERS_PASSWORD_SAME_AS_CURRENT` | 400 | `validation` | — | Field `new_password`: it is the same as the current password (password change). | Ask for a different password on the new password field. |
 | `USERS_CONTAINS_HTML` | 400 | `validation` | — | The text contains HTML, which is never accepted. | Show the no-markup message on the field. |
 
 <!-- catalog:end -->
 
-Totals: 99 constants in `UsersErrorCode`, 99 rows above, each exactly once.
+Totals: 105 constants in `UsersErrorCode`, 105 rows above, each exactly once.
 Of them, `USERS_SESSION_SUPERSEDED` and `USERS_TERMS_VERSION_NOT_ACCEPTABLE` are
 defined but no endpoint emits them today (see *Not emitted today*).
 
@@ -371,7 +400,7 @@ never removed; the frontend may keep a branch for them but will not see them.
 
 | Slug | Codes that carry it |
 |---|---|
-| `validation` | `VALIDATION_ERROR`, `PAYLOAD_TOO_LARGE`, `USERS_TERMS_VERSION_OUTDATED`, `USERS_CANNOT_DEACTIVATE_SELF`, `USERS_CANNOT_CHANGE_OWN_ROLE`, `USERS_CANNOT_CLOSE_CURRENT_SESSION`, `USERS_ONBOARDING_TOUR_INCOMPLETE`, `USERS_EMAIL_ALREADY_WHITELISTED`, `USERS_EMAIL_WHITELISTED_UNDER_OTHER_ROLE`, `USERS_WHITELIST_REQUEST_ALREADY_RESOLVED`, and the field codes `VALIDATION_*`, `USERS_PASSWORD_TOO_COMMON`, `USERS_PASSWORD_MISMATCH`, `USERS_CONTAINS_HTML` (these last only inside `errors[]`) |
+| `validation` | `VALIDATION_ERROR`, `PAYLOAD_TOO_LARGE`, `USERS_TERMS_VERSION_OUTDATED`, `USERS_CANNOT_DEACTIVATE_SELF`, `USERS_CANNOT_CHANGE_OWN_ROLE`, `USERS_CANNOT_CLOSE_CURRENT_SESSION`, `USERS_ONBOARDING_TOUR_INCOMPLETE`, `USERS_EMAIL_ALREADY_WHITELISTED`, `USERS_EMAIL_WHITELISTED_UNDER_OTHER_ROLE`, `USERS_WHITELIST_REQUEST_ALREADY_RESOLVED`, and the field codes `VALIDATION_*`, `USERS_PASSWORD_TOO_COMMON`, `USERS_PASSWORD_MISMATCH`, `USERS_PASSWORD_SAME_AS_CURRENT`, `USERS_CONTAINS_HTML` (these last only inside `errors[]`) |
 | `route-not-found` | `ROUTE_NOT_FOUND`, `METHOD_NOT_ALLOWED` |
 | `service-unavailable`, `storage-unavailable`, `course-unavailable`, `google-unavailable` | all four are `SERVICE_UNAVAILABLE` |
 | `bad-gateway`, `provider-unavailable` | both are `BAD_GATEWAY` (`provider-unavailable` is the only one emitted today) |

@@ -52,6 +52,14 @@ class ApiExceptionErrorsTest {
     }
 
     @Test
+    void a_taken_organization_name_or_slug_flags_its_own_field() {
+        assertThat(ApiException.organizationNameTaken().getErrors())
+                .containsExactly(item("name", "USERS_ORGANIZATION_NAME_TAKEN", Map.of()));
+        assertThat(ApiException.organizationSlugTaken().getErrors())
+                .containsExactly(item("slug", "USERS_ORGANIZATION_SLUG_TAKEN", Map.of()));
+    }
+
+    @Test
     void the_handler_writes_the_items_and_keeps_type_title_and_detail() {
         ApiException error = ApiException.outOfRange("Page size must be between 1 and 100.", "size", 1, 100);
 
@@ -106,6 +114,8 @@ class ApiExceptionErrorsTest {
                 .containsExactly(item("password", "USERS_PASSWORD_TOO_COMMON", Map.of()));
         assertThat(ApiException.passwordMismatch("The password confirmation does not match.").getErrors())
                 .containsExactly(item("password_confirmation", "USERS_PASSWORD_MISMATCH", Map.of()));
+        assertThat(ApiException.passwordSameAsCurrent("d").getErrors())
+                .containsExactly(item("new_password", "USERS_PASSWORD_SAME_AS_CURRENT", Map.of()));
     }
 
     @Test

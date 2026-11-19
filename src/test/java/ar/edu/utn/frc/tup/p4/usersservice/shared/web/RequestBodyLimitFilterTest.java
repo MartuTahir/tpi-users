@@ -9,6 +9,8 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -30,10 +32,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 class RequestBodyLimitFilterTest {
 
     private static final int MAX_BYTES = 262_144;
+    private static final int TERMS_MAX_BYTES = 1_048_576;
+    private static final String TERMS_VERSIONS = "/api/users/admin/legal/terms-versions";
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-10-12T15:04:05Z"), ZoneOffset.UTC);
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final ProblemJsonWriter writer = new ProblemJsonWriter(objectMapper, CLOCK);
-    private final RequestBodyLimitFilter filter = new RequestBodyLimitFilter(MAX_BYTES, writer);
+    private final RequestBodyLimitFilter filter =
+            new RequestBodyLimitFilter(MAX_BYTES, TERMS_MAX_BYTES, "/api/users", writer);
 
     @Test
     void body_of_exactly_262144_bytes_passes_through_and_is_fully_readable() throws Exception {
@@ -153,7 +158,7 @@ class RequestBodyLimitFilterTest {
     void single_byte_read_cannot_exceed_the_cap() throws Exception {
         byte[] payload = new byte[10];
         Arrays.fill(payload, (byte) 'z');
-        RequestBodyLimitFilter smallFilter = new RequestBodyLimitFilter(4, writer);
+        RequestBodyLimitFilter smallFilter = new RequestBodyLimitFilter(4, TERMS_MAX_BYTES, "/api/users", writer);
         HttpServletRequest chunkedRequest = chunkedRequest(payload, null);
         MockHttpServletResponse response = new MockHttpServletResponse();
         AtomicInteger count = new AtomicInteger(0);
@@ -187,6 +192,78 @@ class RequestBodyLimitFilterTest {
         JsonNode json = objectMapper.readTree(response.getContentAsString());
         assertThat(json.has("request_id")).isFalse();
         assertThat(json.get("instance").asText()).isEqualTo("/api/users/\"quoted\"");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"POST," + TERMS_VERSIONS, "PATCH," + TERMS_VERSIONS + "/5f0c9a3e-1111-4222-8333-444455556666"})
+    void creating_or_editing_a_terms_version_accepts_a_body_up_to_its_own_limit(String method, String path)
+            throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest(method, path);
+        request.setContent(new byte[TERMS_MAX_BYTES]);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        AtomicReference<byte[]> readBytes = new AtomicReference<>();
+
+        filter.doFilter(request, response, (req, res) -> readBytes.set(req.getInputStream().readAllBytes()));
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(readBytes.get()).hasSize(TERMS_MAX_BYTES);
+    }
+
+    @Test
+    void a_terms_version_past_its_own_limit_is_rejected_and_reports_that_limit() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", TERMS_VERSIONS);
+        request.setContent(new byte[TERMS_MAX_BYTES + 1]);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        AtomicBoolean chainCalled = new AtomicBoolean(false);
+
+        filter.doFilter(request, response, (req, res) -> chainCalled.set(true));
+
+        assertThat(chainCalled.get()).isFalse();
+        assertThat(response.getStatus()).isEqualTo(413);
+        JsonNode json = objectMapper.readTree(response.getContentAsString());
+        assertThat(json.get("params").get("max").asLong()).isEqualTo(TERMS_MAX_BYTES);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "PATCH," + TERMS_VERSIONS,
+        "POST," + TERMS_VERSIONS + "/5f0c9a3e-1111-4222-8333-444455556666",
+        "POST," + TERMS_VERSIONS + "/",
+        "PATCH," + TERMS_VERSIONS + "/",
+        "POST," + TERMS_VERSIONS + "/5f0c9a3e-1111-4222-8333-444455556666/schedule",
+        "PATCH," + TERMS_VERSIONS + "/5f0c9a3e-1111-4222-8333-444455556666/schedule",
+        "POST,/api/users/admin/legal/terms-versions-other",
+        "POST,/other" + TERMS_VERSIONS,
+    })
+    void any_other_route_or_verb_keeps_the_default_limit(String method, String path) throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest(method, path);
+        request.setContent(new byte[MAX_BYTES + 1]);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, (req, res) -> { });
+
+        assertThat(response.getStatus()).isEqualTo(413);
+        JsonNode json = objectMapper.readTree(response.getContentAsString());
+        assertThat(json.get("params").get("max").asLong()).isEqualTo(MAX_BYTES);
+    }
+
+    @Test
+    void a_chunked_terms_version_cannot_be_read_past_its_own_limit() throws Exception {
+        MockHttpServletRequest raw = new MockHttpServletRequest("POST", TERMS_VERSIONS);
+        raw.setContent(new byte[TERMS_MAX_BYTES + 1]);
+        HttpServletRequest chunked = new HttpServletRequestWrapper(raw) {
+            @Override
+            public long getContentLengthLong() {
+                return -1L;
+            }
+        };
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(chunked, response, (req, res) -> req.getInputStream().readAllBytes());
+
+        assertThat(response.getStatus()).isEqualTo(413);
+        JsonNode json = objectMapper.readTree(response.getContentAsString());
+        assertThat(json.get("params").get("max").asLong()).isEqualTo(TERMS_MAX_BYTES);
     }
 
     private static HttpServletRequest chunkedRequest(byte[] payload, String requestId) {

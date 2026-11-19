@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -35,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(ErrorContractIT.Boom.class)
 class ErrorContractIT extends AbstractIntegrationTest {
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     private static final HttpClient CLIENT = HttpClient.newHttpClient();
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -44,6 +47,8 @@ class ErrorContractIT extends AbstractIntegrationTest {
 
     @LocalServerPort int port;
     @Autowired UserRepository users;
+    @Autowired FactoryPackSeeder packs;
+    @Autowired InitialPackAssignment initialPacks;
 
     /** A route that fails the way a bug does, with an internal-looking message. */
     @RestController
@@ -89,6 +94,7 @@ class ErrorContractIT extends AbstractIntegrationTest {
     void a_caller_without_the_scope_is_403_forbidden_and_the_type_is_the_one_it_always_was() throws Exception {
         HttpResponse<String> response = send(request("/api/users/profile/" + UUID.randomUUID() + "/mini")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.SERVICE_ID, "courses-service")
                 .header(IdentityHeaders.SERVICE_SCOPES, "something.else")
                 .GET().build());
@@ -180,7 +186,7 @@ class ErrorContractIT extends AbstractIntegrationTest {
         JsonNode body = assertContract(response, 400, "VALIDATION_ERROR");
         List<String> fields = StreamSupport.stream(body.get("errors").spliterator(), false)
                 .map(error -> error.get("field").asText()).sorted().toList();
-        assertThat(fields).containsExactly("email", "password");
+        assertThat(fields).containsExactly("email", "organization_slug", "password");
         body.get("errors").forEach(error -> {
             assertThat(error.get("code").asText()).isEqualTo("VALIDATION_REQUIRED");
             assertThat(error.get("params").isObject()).isTrue();
@@ -200,17 +206,20 @@ class ErrorContractIT extends AbstractIntegrationTest {
     @Test
     void a_pagination_size_out_of_range_is_a_validation_error_with_the_bounds_and_the_same_detail()
             throws Exception {
-        User admin = User.create("First", "Last", "contract-" + UUID.randomUUID() + "@utn.edu.ar",
+        User admin = User.createForOrganization(TUP_ID, "First", "Last", "contract-" + UUID.randomUUID() + "@utn.edu.ar",
                 "$2a$12$h", Role.ADMIN, "v1");
         admin.forceStatusForTest(AccountStatus.ACTIVE);
         admin.completeOnboarding(true);
         admin.clearFirstLogin();
         UUID adminId = users.saveAndFlush(admin).getId();
+        packs.seed();
+        initialPacks.forRole(adminId, Role.ADMIN);
 
         HttpResponse<String> response = send(request("/api/users/whitelist?page=0&size=101")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, adminId.toString())
                 .header(IdentityHeaders.USER_ROLES, "ADMIN")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .GET().build());
 
         JsonNode body = assertContract(response, 400, "VALIDATION_ERROR");

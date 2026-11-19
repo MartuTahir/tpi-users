@@ -14,13 +14,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /** Validation and term handling that never reach the database. */
 class UserDirectoryServiceTest {
 
+    private static final java.util.UUID ORGANIZATION_ID =
+            java.util.UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     /** Validation runs before the repository is used, so none is needed. */
     private final UserDirectoryService service = new UserDirectoryService(null);
 
     @ParameterizedTest
     @ValueSource(strings = {"a", " a ", "   a   "})
     void a_term_shorter_than_two_characters_once_trimmed_is_rejected(String query) {
-        assertThatThrownBy(() -> service.search(query, 0, 20))
+        assertThatThrownBy(() -> service.search(query, 0, 20, ORGANIZATION_ID))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("q must be 2..100 characters");
     }
@@ -28,22 +31,22 @@ class UserDirectoryServiceTest {
     @ParameterizedTest
     @ValueSource(strings = {"", " ", "   "})
     void a_blank_term_is_required(String query) {
-        assertThatThrownBy(() -> service.search(query, 0, 20))
+        assertThatThrownBy(() -> service.search(query, 0, 20, ORGANIZATION_ID))
                 .isInstanceOf(ApiException.class)
                 .hasMessage("q is required.");
     }
 
     @Test
     void a_null_or_over_long_term_is_rejected() {
-        assertThatThrownBy(() -> service.search(null, 0, 20)).isInstanceOf(ApiException.class);
-        assertThatThrownBy(() -> service.search("x".repeat(101), 0, 20)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> service.search(null, 0, 20, ORGANIZATION_ID)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> service.search("x".repeat(101), 0, 20, ORGANIZATION_ID)).isInstanceOf(ApiException.class);
     }
 
     @Test
     void page_and_size_are_range_checked() {
-        assertThatThrownBy(() -> service.search("ab", -1, 20)).hasMessageContaining("page");
-        assertThatThrownBy(() -> service.search("ab", 0, 0)).hasMessageContaining("size");
-        assertThatThrownBy(() -> service.search("ab", 0, 51)).hasMessageContaining("size");
+        assertThatThrownBy(() -> service.search("ab", -1, 20, ORGANIZATION_ID)).hasMessageContaining("page");
+        assertThatThrownBy(() -> service.search("ab", 0, 0, ORGANIZATION_ID)).hasMessageContaining("size");
+        assertThatThrownBy(() -> service.search("ab", 0, 51, ORGANIZATION_ID)).hasMessageContaining("size");
     }
 
     @Test
@@ -55,7 +58,7 @@ class UserDirectoryServiceTest {
 
     @Test
     void more_than_four_words_is_rejected() {
-        assertThatThrownBy(() -> service.search("a1 b2 c3 d4 e5", 0, 20))
+        assertThatThrownBy(() -> service.search("a1 b2 c3 d4 e5", 0, 20, ORGANIZATION_ID))
                 .hasMessageContaining("at most 4 words");
     }
 
@@ -69,5 +72,29 @@ class UserDirectoryServiceTest {
     void words_split_on_any_run_of_whitespace() {
         assertThat(UserDirectoryService.words("Ana  L\tLopez")).isEqualTo(List.of("Ana", "L", "Lopez"));
         assertThat(UserDirectoryService.words("Ana")).isEqualTo(List.of("Ana"));
+    }
+
+    @Test
+    void search_without_an_organization_is_rejected_as_access_denied() {
+        assertThatThrownBy(() -> service.search("ana", 0, 20, null))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getType())
+                        .isEqualTo(ApiException.accessDenied().getType()));
+    }
+
+    @Test
+    void lookup_without_an_organization_is_rejected_as_access_denied() {
+        assertThatThrownBy(() -> service.lookup(java.util.UUID.randomUUID(), null))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getType())
+                        .isEqualTo(ApiException.accessDenied().getType()));
+    }
+
+    @Test
+    void byIds_without_an_organization_is_rejected_as_access_denied() {
+        assertThatThrownBy(() -> service.byIds(List.of(java.util.UUID.randomUUID()), null))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getType())
+                        .isEqualTo(ApiException.accessDenied().getType()));
     }
 }

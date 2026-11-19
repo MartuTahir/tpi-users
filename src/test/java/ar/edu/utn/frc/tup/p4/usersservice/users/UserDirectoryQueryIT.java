@@ -8,6 +8,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserCollectionService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.ActorPermissions;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import jakarta.persistence.EntityManager;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,11 +41,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** Database counts, public projection and existing directory visibility. */
 @Transactional
 class UserDirectoryQueryIT extends AbstractIntegrationTest {
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
     @Autowired UserRepository users;
     @Autowired JdbcTemplate jdbc;
     @Autowired WebApplicationContext context;
     @Autowired UserCollectionService collections;
+    @Autowired ActorPermissions actorPermissions;
     @Autowired EntityManager entityManager;
+    @Autowired InitialPackAssignment initialPacks;
     private User admin;
     private User manager;
     private MockMvc mvc;
@@ -55,16 +61,19 @@ class UserDirectoryQueryIT extends AbstractIntegrationTest {
     }
 
     private User user(String first, String last, Role role, AccountStatus accountStatus) {
-        User row = User.create(first, last, UUID.randomUUID() + "@example.com", "hash", role, "v1");
+        User row = User.createForOrganization(TUP_ID, first, last, UUID.randomUUID() + "@example.com", "hash", role, "v1");
         row.forceStatusForTest(accountStatus);
         row.completeOnboarding(true);
         row.clearFirstLogin();
-        return users.saveAndFlush(row);
+        User saved = users.saveAndFlush(row);
+        initialPacks.forRole(saved.getId(), role);
+        return saved;
     }
 
     private MockHttpServletRequestBuilder query(User actor, String route, String parameters) {
         return get("/api/users" + route + "?" + parameters).header("X-Principal-Type", "user")
-                .header("X-User-Id", actor.getId().toString()).header("X-User-Roles", actor.getRole().name());
+                .header("X-User-Id", actor.getId().toString()).header("X-User-Roles", actor.getRole().name())
+                .header("X-Organization-Id", TUP_ID.toString());
     }
 
     @Test
@@ -81,7 +90,8 @@ class UserDirectoryQueryIT extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.content[0].email").exists());
         mvc.perform(query(admin, "/paged", "status=PENDING_EMAIL&status=PENDING_COURSE").param("q", "uniqueana garcia"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(3));
-        mvc.perform(query(manager, "", "")).andExpect(status().isOk()).andExpect(jsonPath("$").isArray());
+        mvc.perform(query(manager, "", "")).andExpect(status().isOk()).andExpect(jsonPath("$.items").isArray())
+                .andExpect(jsonPath("$.size").value(20));
     }
 
     @Test
@@ -129,10 +139,14 @@ class UserDirectoryQueryIT extends AbstractIntegrationTest {
         boolean enabled = statistics.isStatisticsEnabled();
         statistics.setStatisticsEnabled(true);
         try {
+            long authorizationStart = statistics.getPrepareStatementCount();
+            actorPermissions.requireSnapshot(admin.getId(), UsersPermissions.USERS_READ);
+            long authorizationStatements = statistics.getPrepareStatementCount() - authorizationStart;
+            entityManager.clear();
             long before = statistics.getPrepareStatementCount();
             assertThatThrownBy(() -> collections.list(admin.getId(), parameters))
                     .isInstanceOf(ApiException.class).hasMessage("Requested page is out of range.");
-            assertThat(statistics.getPrepareStatementCount() - before).isEqualTo(2);
+            assertThat(statistics.getPrepareStatementCount() - before).isEqualTo(authorizationStatements + 1);
         } finally {
             statistics.setStatisticsEnabled(enabled);
         }
@@ -181,6 +195,93 @@ class UserDirectoryQueryIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void role_filter_selects_one_or_several_roles_and_ignores_empty_tokens_and_duplicates() throws Exception {
+        String marker = UUID.randomUUID().toString();
+        user(marker, "Professor", Role.PROFESSOR, AccountStatus.ACTIVE);
+        user(marker, "Manager", Role.GESTOR, AccountStatus.ACTIVE);
+        user(marker, "Student", Role.STUDENT, AccountStatus.ACTIVE);
+        for (String selection : List.of("", " 	", ", ,")) {
+            mvc.perform(query(admin, "/paged", "size=1").param("q", marker).param("role", selection))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(3));
+        }
+        mvc.perform(query(admin, "/paged", "role=PROFESSOR").param("q", marker))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1))
+                .andExpect(jsonPath("$.content[0].role").value("PROFESSOR"));
+        mvc.perform(query(admin, "/paged", "role=STUDENT").param("q", marker))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1));
+        mvc.perform(query(admin, "/paged", "role=PROFESSOR,GESTOR,PROFESSOR,").param("q", marker))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(2));
+        mvc.perform(query(admin, "/paged", "role=PROFESSOR&role=GESTOR&role=PROFESSOR").param("q", marker))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(2));
+    }
+
+    @Test
+    void role_filter_combines_with_status_and_search() throws Exception {
+        String marker = UUID.randomUUID().toString();
+        user(marker, "Active", Role.PROFESSOR, AccountStatus.ACTIVE);
+        user(marker, "Pending", Role.PROFESSOR, AccountStatus.PENDING_EMAIL);
+        user(marker, "Other", Role.GESTOR, AccountStatus.ACTIVE);
+        mvc.perform(query(admin, "/paged", "role=PROFESSOR&status=ACTIVE").param("q", marker))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1))
+                .andExpect(jsonPath("$.content[0].role").value("PROFESSOR"));
+        mvc.perform(query(admin, "/paged", "role=GESTOR&status=PENDING_EMAIL").param("q", marker))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(0));
+    }
+
+    @Test
+    void role_only_narrows_what_the_caller_may_already_see() throws Exception {
+        String marker = UUID.randomUUID().toString();
+        user(marker, "Boss", Role.ADMIN, AccountStatus.ACTIVE);
+        user(marker, "Professor", Role.PROFESSOR, AccountStatus.ACTIVE);
+        user(marker, "Student", Role.STUDENT, AccountStatus.ACTIVE);
+        mvc.perform(query(admin, "/paged", "role=ADMIN").param("q", marker))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1));
+        for (String hidden : List.of("ADMIN", "STUDENT", "ADMIN,STUDENT")) {
+            mvc.perform(query(manager, "/paged", "role=" + hidden).param("q", marker))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(0))
+                    .andExpect(jsonPath("$.content.length()").value(0));
+        }
+        mvc.perform(query(manager, "/paged", "role=ADMIN,PROFESSOR,STUDENT").param("q", marker))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1))
+                .andExpect(jsonPath("$.content[0].role").value("PROFESSOR"));
+    }
+
+    @Test
+    void role_is_validated_only_after_the_caller_is_allowed_to_list() throws Exception {
+        User student = user("Directory", "Student", Role.STUDENT, AccountStatus.ACTIVE);
+        mvc.perform(query(student, "/paged", "role=bogus")).andExpect(status().isForbidden());
+        mvc.perform(query(manager, "/paged", "role=bogus")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()));
+        mvc.perform(query(admin, "/paged", "role=bogus")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void role_and_status_each_have_their_own_category_budget() throws Exception {
+        mvc.perform(query(admin, "/paged", "role=" + "ADMIN,".repeat(43))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()));
+        // Each value is under 255 characters, together they are not: the limit is per parameter.
+        mvc.perform(query(admin, "/paged", "status=" + "ACTIVE,".repeat(30) + "&role=" + "PROFESSOR,".repeat(24)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void role_sort_uses_the_persisted_role_name_in_both_directions() throws Exception {
+        String marker = UUID.randomUUID().toString();
+        user(marker, "S", Role.STUDENT, AccountStatus.ACTIVE);
+        user(marker, "P", Role.PROFESSOR, AccountStatus.ACTIVE);
+        user(marker, "G", Role.GESTOR, AccountStatus.ACTIVE);
+        user(marker, "A", Role.ADMIN, AccountStatus.ACTIVE);
+        String asc = mvc.perform(query(admin, "/paged", "sort=role&direction=asc").param("q", marker))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String desc = mvc.perform(query(admin, "/paged", "sort=role&direction=desc").param("q", marker))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        List<String> ascending = com.jayway.jsonpath.JsonPath.read(asc, "$.content[*].role");
+        List<String> descending = com.jayway.jsonpath.JsonPath.read(desc, "$.content[*].role");
+        assertThat(ascending).containsExactly("ADMIN", "GESTOR", "PROFESSOR", "STUDENT");
+        assertThat(descending).containsExactly("STUDENT", "PROFESSOR", "GESTOR", "ADMIN");
+    }
+
+    @Test
     void unauthorized_callers_cannot_search_or_count_hidden_users() throws Exception {
         User student = user("Directory", "Student", Role.STUDENT, AccountStatus.ACTIVE);
         mvc.perform(query(student, "/paged", "q=Directory")).andExpect(status().isForbidden());
@@ -225,7 +326,8 @@ class UserDirectoryQueryIT extends AbstractIntegrationTest {
         mvc.perform(query(admin, "/paged", "").param("legajo", "x".repeat(21))).andExpect(status().isBadRequest());
         mvc.perform(query(admin, "/paged", "").param("q", "\u00a0\u2003"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(
-                        users.count(ar.edu.utn.frc.tup.p4.usersservice.users.queries.CollectionPredicates.active())));
+                        users.count(ar.edu.utn.frc.tup.p4.usersservice.users.queries.CollectionPredicates.<User>active()
+                                .and((root, query, cb) -> cb.equal(root.get("organizationId"), TUP_ID)))));
     }
 
     @ParameterizedTest
@@ -245,7 +347,7 @@ class UserDirectoryQueryIT extends AbstractIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"createdAt", "email", "name", "status"})
+    @ValueSource(strings = {"createdAt", "email", "name", "status", "role"})
     void directory_sort_directions_reverse_a_stable_result(String sort) throws Exception {
         String marker = UUID.randomUUID().toString();
         user(marker, "A", Role.PROFESSOR, AccountStatus.PENDING_EMAIL);
@@ -261,7 +363,8 @@ class UserDirectoryQueryIT extends AbstractIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"role=ADMIN", "sort=passwordHash", "sort=role", "status=UNKNOWN", "status=ACTIVE,INVALID",
+    @ValueSource(strings = {"role=UNKNOWN", "role=admin", "role=ADMIN,INVALID", "sort=passwordHash", "sort=roles",
+            "status=UNKNOWN", "status=ACTIVE,INVALID",
             "status=PENDING", "status=active", "status=,INVALID", "q=a&q=b", "page=-1", "size=0", "size=101",
             "page=2147483647&size=100", "page=oops", "createdFrom=2026-01-01", "direction=sideways", "q=missing&page=1"})
     void invalid_parameters_are_validation_problem_details(String parameters) throws Exception {

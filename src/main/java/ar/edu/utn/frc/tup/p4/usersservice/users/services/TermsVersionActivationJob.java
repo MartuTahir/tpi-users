@@ -125,6 +125,11 @@ public class TermsVersionActivationJob {
                                 "replaced by " + due.get().getVersionCode());
                     });
 
+            // The database enforces one ACTIVE version with a unique index.
+            // Flush the retirement before activating the replacement so the
+            // SQL update order cannot transiently violate that constraint.
+            versions.flush();
+
             TermsVersion activated = due.get();
             activated.activate();
             promotePreAcceptances(activated.getVersionCode(), now);

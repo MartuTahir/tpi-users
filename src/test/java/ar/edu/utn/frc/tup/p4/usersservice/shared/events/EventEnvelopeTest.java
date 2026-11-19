@@ -15,15 +15,26 @@ class EventEnvelopeTest {
 
     @Test
     void createsTheRequiredVersionedEnvelope() {
+        UUID organizationId = UUID.randomUUID();
         EventEnvelope<Map<String, String>> envelope =
-                EventEnvelope.create("STUDENT_REGISTERED", 1, Map.of("userId", "user-1"));
+                EventEnvelope.create("STUDENT_REGISTERED", 1, organizationId, Map.of("userId", "user-1"));
 
         assertThat(envelope.eventId()).isInstanceOf(UUID.class);
         assertThat(envelope.eventType()).isEqualTo("STUDENT_REGISTERED");
         assertThat(envelope.eventVersion()).isEqualTo(1);
         assertThat(envelope.timestamp()).isBeforeOrEqualTo(Instant.now());
         assertThat(envelope.producer()).isEqualTo("tema-01-users-service");
+        assertThat(envelope.organizationId()).isEqualTo(organizationId);
         assertThat(envelope.payload()).containsEntry("userId", "user-1");
+    }
+
+    @Test
+    void permitsNullOrganizationForPlatformEventsWithoutChangingVersion() {
+        EventEnvelope<Map<String, String>> envelope =
+                EventEnvelope.create("ADMIN_BOOTSTRAP_CREATED", 1, null, Map.of("userId", "user-1"));
+
+        assertThat(envelope.organizationId()).isNull();
+        assertThat(envelope.eventVersion()).isEqualTo(1);
     }
 
     @ParameterizedTest

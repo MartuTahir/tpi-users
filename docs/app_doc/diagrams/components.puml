@@ -1,5 +1,52 @@
 @startuml
+skinparam componentStyle rectangle
 
-ping - [PingController]
+actor "Browser / other services" as Client
+component "API gateway\n(validates the JWT,\nsets the X-* headers)" as GW
 
+package "users-service (port 8082, never published)" {
+  component "shared\nsecurity, errors, gates,\nevents, audit" as Shared
+  component "auth\ncredentials, 2FA, tokens,\nsessions, password reset" as Auth
+  component "users\npeople, roles, whitelist,\ninvitations, terms, organizations" as Users
+  interface CredentialService
+  interface EphemeralTokenService
+  interface InvitationRedemptionService
+}
+
+database MySQL
+database Redis
+queue "Kafka\nusers.events\nidentity.audit.events\nnotifications.events" as KafkaOut
+queue "Kafka\ncourses.events\nadministration.events" as KafkaIn
+component "S3 / Garage\navatars, banners, assets" as S3
+component "Courses service" as Courses
+component "Backoffice service\n(global parameters)" as Backoffice
+component "Eureka" as Eureka
+component "DB-IP Lite\n(local .mmdb)" as Geo
+
+Client --> GW
+GW --> Auth : /api/users/public/auth/**
+GW --> Users : /api/users/**
+Auth ..> CredentialService
+Auth ..> EphemeralTokenService
+Users - CredentialService
+Users - EphemeralTokenService
+Users ..> InvitationRedemptionService
+Auth - InvitationRedemptionService
+Auth --> Shared
+Users --> Shared
+Shared --> MySQL : JPA / Flyway
+Auth --> Redis : sessions, OTP, throttling
+Users --> Redis : codes, status cache
+Shared --> KafkaOut : outbox poller
+KafkaIn --> Users : listeners
+Users --> S3
+Users --> Courses : roster check (service token)
+Users --> Backoffice : parameters (service token)
+Users --> Geo : login location
+Shared ..> Eureka : registration
+
+note bottom of GW
+  The service trusts the X-* headers because the
+  gateway is the only way in: no published ports.
+end note
 @enduml

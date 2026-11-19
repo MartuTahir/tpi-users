@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AuthService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
@@ -42,6 +44,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SessionManagementIT extends AbstractIntegrationTest {
 
     private static final String PASSWORD = "validpassword1";
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     @Autowired AuthService auth;
     @Autowired UserRepository users;
@@ -120,8 +123,8 @@ class SessionManagementIT extends AbstractIntegrationTest {
     }
 
     private User activeUser() {
-        User user = User.create("Session", "Owner", "sessions-" + UUID.randomUUID() + "@utn.edu.ar",
-                encoder.encode(PASSWORD), Role.STUDENT, "v1");
+        User user = User.createForOrganization(TUP_ID, "Session", "Owner",
+                "sessions-" + UUID.randomUUID() + "@frc.utn.edu.ar", encoder.encode(PASSWORD), Role.STUDENT, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
         user.completeOnboarding(true);
         user.clearFirstLogin();
@@ -129,8 +132,9 @@ class SessionManagementIT extends AbstractIntegrationTest {
     }
 
     private TokenResponse login(User user) throws Exception {
-        var challenge = auth.login(user.getEmail(), PASSWORD);
-        return auth.verifyTwoFactor(challenge.challengeId(), otpSpy.lastCode());
+        var challenge = auth.login(user.getEmail(), PASSWORD, user.getOrganizationId());
+        return auth.verifyTwoFactor(challenge.challengeId(), otpSpy.lastCode(), user.getOrganizationId(),
+                ClientContext.NONE);
     }
 
     private String sid(TokenResponse tokens) throws Exception {
@@ -139,10 +143,11 @@ class SessionManagementIT extends AbstractIntegrationTest {
 
     private HttpHeaders identity(User user, String sessionId) {
         HttpHeaders headers = new HttpHeaders();
-        headers.add("X-Principal-Type", "user");
-        headers.add("X-User-Id", user.getId().toString());
-        headers.add("X-User-Roles", user.getRole().name());
-        headers.add("X-Session-Id", sessionId);
+        headers.add(IdentityHeaders.PRINCIPAL_TYPE, "user");
+        headers.add(IdentityHeaders.USER_ID, user.getId().toString());
+        headers.add(IdentityHeaders.USER_ROLES, user.getRole().name());
+        headers.add(IdentityHeaders.ORGANIZATION_ID, user.getOrganizationId().toString());
+        headers.add(IdentityHeaders.SESSION_ID, sessionId);
         return headers;
     }
 }

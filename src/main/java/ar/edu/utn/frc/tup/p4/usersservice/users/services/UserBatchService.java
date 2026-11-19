@@ -30,6 +30,7 @@ import java.util.UUID;
  * Batch lookup of user roster entries by email (D8, D9, D10, D11).
  */
 @Service
+@SuppressWarnings("PMD.CommentSize")
 public class UserBatchService {
 
     /** Maximum character length of a valid email address per RFC 5321 / D3. */
@@ -80,13 +81,14 @@ public class UserBatchService {
     }
 
     /**
-     * Classifies each unique email in first-occurrence order using at most
-     * three SQL statements regardless of batch size.
-     * @param rawEmails the raw email list from the request body
+     * Classifies each unique email in first-occurrence order inside one trusted
+     * organization namespace, using at most three SQL statements regardless of batch size.
+     * @param rawEmails raw email candidates
+     * @param organizationId organization scope from gateway context
      * @return one classified row per unique email in first-occurrence order
      */
     @Transactional(readOnly = true)
-    public List<UserBatchResponse> byEmails(List<String> rawEmails) {
+    public List<UserBatchResponse> byEmails(List<String> rawEmails, UUID organizationId) {
         if (rawEmails == null || rawEmails.isEmpty()) {
             return List.of();
         }
@@ -108,9 +110,9 @@ public class UserBatchService {
                     .toList();
         }
 
-        Map<String, User> usersByEmail = loadUsersByEmail(validNormalized);
+        Map<String, User> usersByEmail = loadUsersByEmail(validNormalized, organizationId);
         Map<UUID, Instant> lastLogins = loadLastLogins(usersByEmail);
-        Set<String> invitedEmails = loadInvitedEmails(validNormalized, usersByEmail.keySet());
+        Set<String> invitedEmails = loadInvitedEmails(validNormalized, usersByEmail.keySet(), organizationId);
 
         List<UserBatchResponse> result = new ArrayList<>(firstRawByNormalized.size());
         for (Map.Entry<String, String> entry : firstRawByNormalized.entrySet()) {
@@ -125,8 +127,8 @@ public class UserBatchService {
         return result;
     }
 
-    private Map<String, User> loadUsersByEmail(Set<String> validNormalized) {
-        List<User> matchedUsers = users.findByActiveEmailIn(validNormalized);
+    private Map<String, User> loadUsersByEmail(Set<String> validNormalized, UUID organizationId) {
+        List<User> matchedUsers = users.findByActiveEmailIn(organizationId, validNormalized);
         Map<String, User> byEmail = new HashMap<>(matchedUsers.size());
         for (User user : matchedUsers) {
             byEmail.put(user.getEmail().toLowerCase(Locale.ROOT), user);
@@ -150,13 +152,14 @@ public class UserBatchService {
         return lastLogins;
     }
 
-    private Set<String> loadInvitedEmails(Set<String> validNormalized, Set<String> registeredEmails) {
+    private Set<String> loadInvitedEmails(Set<String> validNormalized, Set<String> registeredEmails,
+                                          UUID organizationId) {
         Set<String> unmatched = new LinkedHashSet<>(validNormalized);
         unmatched.removeAll(registeredEmails);
         if (unmatched.isEmpty()) {
             return Set.of();
         }
-        List<String> found = whitelist.findActiveEmailsIn(unmatched);
+        List<String> found = whitelist.findActiveEmailsIn(organizationId.toString(), unmatched);
         Set<String> invited = new HashSet<>(found.size());
         for (String email : found) {
             if (email != null) {

@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.NotificationPreferencesRespo
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UpdateNotificationPreferenceRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.NotificationPreference.PreferenceKey;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.NotificationPreferenceService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationResourceGuard;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -29,9 +30,17 @@ public class NotificationPreferenceController {
     /** Preference operations used by this controller. */
     private final NotificationPreferenceService notificationPreferenceService;
 
-    /** @param service preference operations */
-    public NotificationPreferenceController(NotificationPreferenceService service) {
+    /** Checks own and internal subject organization context. */
+    private final OrganizationResourceGuard organizationGuard;
+
+    /**
+     * @param service preference operations
+     * @param resourceOrganizationGuard checks organization context
+     */
+    public NotificationPreferenceController(NotificationPreferenceService service,
+                                             OrganizationResourceGuard resourceOrganizationGuard) {
         this.notificationPreferenceService = service;
+        this.organizationGuard = resourceOrganizationGuard;
     }
 
     /**
@@ -44,8 +53,9 @@ public class NotificationPreferenceController {
     public NotificationPreferencesResponse getOwn(
             @AuthenticationPrincipal GatewayPrincipal principal) {
         UUID userId = principal.id();
+        UUID organizationId = organizationGuard.requireReadableOwnAccount(principal);
         return NotificationPreferencesResponse.own(
-                notificationPreferenceService.getPreferences(userId));
+                notificationPreferenceService.getPreferences(userId, organizationId));
     }
 
     /**
@@ -62,22 +72,28 @@ public class NotificationPreferenceController {
             @PathVariable String key,
             @Valid @RequestBody UpdateNotificationPreferenceRequest request) {
         UUID userId = principal.id();
+        UUID organizationId = organizationGuard.requireWritableOwnAccount(principal);
         PreferenceKey parsed = parseKey(key);
         notificationPreferenceService.updatePreference(userId, parsed, request.enabled());
         return NotificationPreferencesResponse.own(
-                notificationPreferenceService.getPreferences(userId));
+                notificationPreferenceService.getPreferences(userId, organizationId));
     }
 
     /**
      * Resolves a user's preferences for the authorized notification service.
      * @param userId user whose resolved preference values are requested
+     * @param principal trusted gateway service caller
      * @return the preferences with the user identifier
      */
     @GetMapping("/internal/notification-preferences/{userId}")
     @PreAuthorize("hasRole('MS') and hasAuthority('" + PREFERENCE_READ_SCOPE + "')")
-    public NotificationPreferencesResponse getForService(@PathVariable UUID userId) {
+    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = PREFERENCE_READ_SCOPE,
+            serviceScopes = {PREFERENCE_READ_SCOPE})
+    public NotificationPreferencesResponse getForService(@AuthenticationPrincipal GatewayPrincipal principal,
+                                                         @PathVariable UUID userId) {
+        UUID organizationId = organizationGuard.requireReadableTarget(principal, userId);
         return NotificationPreferencesResponse.from(userId,
-                notificationPreferenceService.getPreferences(userId));
+                notificationPreferenceService.getPreferences(userId, organizationId));
     }
 
     /**

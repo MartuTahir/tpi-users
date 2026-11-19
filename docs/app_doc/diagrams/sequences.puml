@@ -1,7 +1,36 @@
 @startuml
+actor User
+participant "Gateway" as GW
+participant "AuthController" as AC
+participant "AuthService" as AS
+participant "SecondFactorRouter" as SF
+database Redis
+database MySQL
+queue "outbox_events" as OB
 
-actor actor
-actor -> PingController: ping()
-actor <- PingController: (200) "pong"
+User -> GW : POST /auth/login (email, password)
+GW -> AC : forwarded
+AC -> AS : login()
+AS -> MySQL : find active user
+AS -> AS : verify password (uniform cost)
+alt wrong password or unknown account
+  AS --> AC : same 401 in both cases (anti-enumeration)
+else correct
+  AS -> SF : pick factor (e-mail OTP or TOTP)
+  SF -> OB : queue the code e-mail
+  AS -> Redis : store challenge
+  AS --> User : 200 challengeId
+end
 
+User -> GW : POST /auth/2fa/verify (challengeId, code)
+GW -> AC : forwarded
+AC -> AS : verifyTwoFactor()
+AS -> Redis : check code, throttle attempts
+AS -> MySQL : record login_history
+AS -> Redis : create session (sid)
+AS --> User : 200 expires_in + cookies fu_at / fu_rt
+note right of User
+  The token never travels in the body. The gateway
+  caches session state ~3 s, so wait before using it.
+end note
 @enduml

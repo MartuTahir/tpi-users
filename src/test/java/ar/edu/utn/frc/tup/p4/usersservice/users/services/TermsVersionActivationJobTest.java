@@ -75,7 +75,7 @@ class TermsVersionActivationJobTest {
         assertThat(active.getRetiredAt()).isEqualTo(NOW);
         assertThat(scheduled.getStatus()).isEqualTo(TermsVersionStatus.ACTIVE);
         verify(events).publish(eq("users.events"), eq(scheduled.getId().toString()), eq("TERMS_VERSION_PUBLISHED"),
-                eq(1), eq("terms_version"), eq(scheduled.getId()),
+                eq(1), eq(new AccountEventPublisher.EventSource("terms_version", scheduled.getId(), null)),
                 eq(new TermsVersionPublishedPayload("v2", NOW.minusSeconds(1), null, false)));
     }
 
@@ -91,7 +91,7 @@ class TermsVersionActivationJobTest {
         job.run();
 
         verify(events).publish(eq("users.events"), eq(scheduled.getId().toString()), eq("TERMS_VERSION_PUBLISHED"),
-                eq(1), eq("terms_version"), eq(scheduled.getId()),
+                eq(1), eq(new AccountEventPublisher.EventSource("terms_version", scheduled.getId(), null)),
                 eq(new TermsVersionPublishedPayload("v2", NOW.minusSeconds(1), enforcementDate, true)));
     }
 
@@ -143,7 +143,8 @@ class TermsVersionActivationJobTest {
 
         assertThat(active.getEnforcementNotifiedAt()).isEqualTo(NOW);
         verify(events).publish(eq("users.events"), eq(active.getId().toString()),
-                eq("TERMS_VERSION_ENFORCEMENT_REACHED"), eq(1), eq("terms_version"), eq(active.getId()),
+                eq("TERMS_VERSION_ENFORCEMENT_REACHED"), eq(1),
+                eq(new AccountEventPublisher.EventSource("terms_version", active.getId(), null)),
                 eq(new TermsVersionEnforcementReachedPayload("v1", enforcementDate)));
     }
 

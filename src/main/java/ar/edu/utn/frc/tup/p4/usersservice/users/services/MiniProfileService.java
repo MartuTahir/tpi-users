@@ -25,6 +25,7 @@ import java.util.UUID;
  * contract with no field a role could unlock.
  */
 @Service
+@SuppressWarnings("PMD.CommentSize")
 public class MiniProfileService {
 
     /** User persistence. */
@@ -33,18 +34,23 @@ public class MiniProfileService {
     private final UserProfileDetailsRepository details;
     /** Presigns the avatar and banner read URLs. */
     private final ProfileImageStorage images;
+    /** Opaque reference of an account, for public URLs. */
+    private final PublicRefCodec publicRefs;
 
     /**
      * @param userRepository user persistence
      * @param profileDetailsRepository extended profile data
      * @param imageStorage profile image storage
+     * @param publicRefCodec opaque reference of an account
      */
     public MiniProfileService(UserRepository userRepository,
                               UserProfileDetailsRepository profileDetailsRepository,
-                              ProfileImageStorage imageStorage) {
+                              ProfileImageStorage imageStorage,
+                              PublicRefCodec publicRefCodec) {
         this.users = userRepository;
         this.details = profileDetailsRepository;
         this.images = imageStorage;
+        this.publicRefs = publicRefCodec;
     }
 
     /**
@@ -60,27 +66,66 @@ public class MiniProfileService {
         User u = users.findByIdAndDeletedAtIsNull(id)
                 .filter(user -> user.getAccountStatus() == AccountStatus.ACTIVE)
                 .orElseThrow(ApiException::routeNotFound);
+        return find(id, u.getOrganizationId());
+    }
+
+    /** Reads a profile card only from the supplied organization namespace.
+     * @param id account whose card is requested
+     * @param organizationId trusted organization scope
+     * @return the scoped card
+     */
+    @Transactional(readOnly = true)
+    public MiniProfileResponse find(UUID id, UUID organizationId) {
+        User u = users.findByOrganizationIdAndIdAndDeletedAtIsNull(organizationId, id)
+                .filter(user -> user.getAccountStatus() == AccountStatus.ACTIVE)
+                .orElseThrow(ApiException::routeNotFound);
         // No extended profile row: an empty, unsaved one gives the defaults.
         UserProfileDetails extra = details.findByUserIdAndDeletedAtIsNull(id)
                 .orElseGet(() -> UserProfileDetails.create(id));
-        return new MiniProfileResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
+        return new MiniProfileResponse(u.getId().toString(), publicRefs.encode(u.getId()),
+                u.getFirstNames(), u.getLastNames(),
                 u.getGithubUsername(), images.readUrl(u.getAvatarRef()),
                 images.readUrl(u.getBannerRef()), extra.getDescription(), extra.getCountry(),
                 extra.getCity(), extra.getTimeZone(), extra.getWorkplace(), extra.getSocialLinks());
     }
 
     /**
-     * Returns mini profiles for distinct active accounts in request order.
-     * Missing, deleted and non-active accounts all receive the same minimal row.
+     * Resolves the account id of an identifier that came from a URL: a UUID or
+     * the opaque public reference of the account.
+     *
+     * @param idOrRef id or public reference of the account
+     * @return the account id
+     */
+    public UUID resolveId(String idOrRef) {
+        return publicRefs.resolve(idOrRef);
+    }
+
+    /**
+     * Same as {@link #find(UUID)}, for an id that came from a URL: a UUID or
+     * the opaque public reference of the account.
+     *
+     * @param idOrRef id or public reference of the account
+     * @return name, GitHub username, avatar, banner and description
+     */
+    @Transactional(readOnly = true)
+    public MiniProfileResponse find(String idOrRef) {
+        return find(publicRefs.resolve(idOrRef));
+    }
+
+    /**
+     * Returns mini profiles for distinct active accounts of one organization in
+     * request order. Missing, deleted, non-active accounts and accounts of another
+     * organization all receive the same minimal row.
      *
      * @param ids 1 to 200 requested account ids
+     * @param organizationId trusted organization scope, or null for the platform namespace
      * @return one row per distinct id, preserving the first occurrence order
      */
     @Transactional(readOnly = true)
-    public List<MiniProfileByIdResponse> findAll(List<UUID> ids) {
+    public List<MiniProfileByIdResponse> findAll(List<UUID> ids, UUID organizationId) {
         Set<UUID> distinct = new LinkedHashSet<>(ids);
         Map<UUID, User> activeUsers = new HashMap<>();
-        for (User user : users.findByIdInAndDeletedAtIsNull(distinct)) {
+        for (User user : users.findByOrganizationIdAndIdInAndDeletedAtIsNull(organizationId, distinct)) {
             if (user.getAccountStatus() == AccountStatus.ACTIVE) {
                 activeUsers.put(user.getId(), user);
             }

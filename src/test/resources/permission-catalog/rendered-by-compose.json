@@ -1,0 +1,34 @@
+{
+  "revision": "3c7719e4493ee47e7b454443146e01f812bad89107732284e052f8413149b9f8",
+  "permissions": [
+    {
+      "code": "course.cohort.read",
+      "label": "Curso: ver",
+      "description": "Ver cursos, su padr\u00f3n y sus contenidos",
+      "scope": "organization",
+      "service": "course-service"
+    },
+    {
+      "code": "course.cohort.write",
+      "label": "Curso: crear y editar",
+      "description": "Crear, editar, activar y archivar cursos y sus contenidos",
+      "scope": "organization",
+      "service": "course-service"
+    },
+    {
+      "code": "platform.organization.write",
+      "label": "Organizaci\u00f3n: crear y editar",
+      "description": "Dar de alta organizaciones \"nuevas\" \\ \u00bf\u00f1? \ud83d\ude00 con\ttab",
+      "scope": "platform",
+      "service": "users-service"
+    },
+    {
+      "code": "users.whitelist-requests.resolve",
+      "label": "Solicitudes: resolver",
+      "description": "Aprobar o rechazar solicitudes de alta",
+      "scope": "organization",
+      "service": "users-service",
+      "reason": "GESTOR and ADMIN resolve requests; PROFESSOR only creates them"
+    }
+  ]
+}

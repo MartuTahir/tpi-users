@@ -1,7 +1,10 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.courses;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
-import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.ParameterCatalog;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParameters;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParametersFixture;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.IntegerParameterValue;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -20,31 +23,38 @@ import static org.mockito.Mockito.when;
 class InvitationCodeStoreTest {
 
     private final EphemeralTokenService ephemeral = mock(EphemeralTokenService.class);
-    private final InvitationCodeStore store = new InvitationCodeStore(
-            ephemeral, new RegistrationProperties(List.of("frc.utn.edu.ar"), Duration.ofDays(7)));
+    private final DynamicParameters parameters = DynamicParametersFixture.defaults();
+    private final InvitationCodeStore store = new InvitationCodeStore(ephemeral, parameters);
 
     @Test
     void aMissingCounterReadsAsZero() {
-        when(ephemeral.find("invitacion-intentos:a@utn.edu.ar")).thenReturn(Optional.empty());
+        when(ephemeral.find("invitacion-intentos:platform:a@utn.edu.ar")).thenReturn(Optional.empty());
 
         assertThat(store.attempts("a@utn.edu.ar")).isZero();
     }
 
     @Test
     void aNonNumericCounterReadsAsZero() {
-        when(ephemeral.find("invitacion-intentos:a@utn.edu.ar")).thenReturn(Optional.of("not-a-number"));
+        when(ephemeral.find("invitacion-intentos:platform:a@utn.edu.ar")).thenReturn(Optional.of("not-a-number"));
 
         assertThat(store.attempts("a@utn.edu.ar")).isZero();
     }
 
     @Test
     void recordAttemptIncrementsAtomicallyWithTheInvitationWindow() {
-        when(ephemeral.increment("invitacion-intentos:a@utn.edu.ar", Duration.ofDays(7))).thenReturn(3L);
+        when(ephemeral.increment("invitacion-intentos:platform:a@utn.edu.ar", Duration.ofDays(7))).thenReturn(3L);
 
         assertThat(store.recordAttempt("a@utn.edu.ar")).hasValue(3L);
-        // Never a read-then-write: that is what undercounted under concurrency.
         verify(ephemeral, never()).find(anyString());
         verify(ephemeral, never()).save(anyString(), anyString(), any(Duration.class));
+    }
+
+    @Test
+    void theAttemptsCounterLivesAsLongAsTheInvitationBackofficeSets() {
+        parameters.reconcile(ParameterCatalog.REGISTRATION_INVITATION_TTL_DAYS, new IntegerParameterValue(10, 2));
+        when(ephemeral.increment("invitacion-intentos:platform:a@utn.edu.ar", Duration.ofDays(10))).thenReturn(1L);
+
+        assertThat(store.recordAttempt("a@utn.edu.ar")).hasValue(1L);
     }
 
     @Test
@@ -59,7 +69,7 @@ class InvitationCodeStoreTest {
     void refundAttemptDecrementsTheCounter() {
         store.refundAttempt("a@utn.edu.ar");
 
-        verify(ephemeral).decrement("invitacion-intentos:a@utn.edu.ar");
+        verify(ephemeral).decrement("invitacion-intentos:platform:a@utn.edu.ar");
     }
 
     @Test

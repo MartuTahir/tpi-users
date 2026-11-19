@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserMeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationResourceGuard;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -16,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -28,14 +30,16 @@ import static org.mockito.Mockito.when;
 class UserControllerMeTest {
 
     private final UserService users = mock(UserService.class);
-    private final UserController controller = new UserController(users);
     private final UUID id = UUID.randomUUID();
     private final GatewayPrincipal principal = new GatewayPrincipal("user", id, null);
+    private final OrganizationResourceGuard organizationGuard = mock(OrganizationResourceGuard.class);
+    private final UserController controller = new UserController(users, organizationGuard);
     private final UserMeResponse fresh = mock(UserMeResponse.class);
 
     private void releaseFails(RuntimeException failure) {
         doThrow(failure).when(users).releaseOnboardingIfReady(eq(id), any());
-        when(users.me(eq(id), any())).thenReturn(fresh);
+        when(users.me(eq(id), nullable(UUID.class), org.mockito.ArgumentMatchers.<Supplier<Boolean>>any()))
+                .thenReturn(fresh);
     }
 
     @Test
@@ -68,27 +72,29 @@ class UserControllerMeTest {
 
     @Test
     void me_reads_after_the_release_so_the_answer_is_the_fresh_row() {
-        when(users.me(eq(id), any())).thenReturn(fresh);
+        when(users.me(eq(id), nullable(UUID.class), org.mockito.ArgumentMatchers.<Supplier<Boolean>>any()))
+                .thenReturn(fresh);
 
         controller.me(principal);
 
         var order = inOrder(users);
         order.verify(users).releaseOnboardingIfReady(eq(id), any());
-        order.verify(users).me(eq(id), any());
+        order.verify(users).me(eq(id), nullable(UUID.class), org.mockito.ArgumentMatchers.<Supplier<Boolean>>any());
     }
 
     @Test
     void the_setting_is_read_once_per_request_and_shared_by_the_release_and_the_answer() {
-        when(users.gitLinkRequired()).thenReturn(true);
+        when(users.gitLinkRequired(nullable(UUID.class))).thenReturn(true);
         doAnswer(call -> ((Supplier<Boolean>) call.getArgument(1)).get())
                 .when(users).releaseOnboardingIfReady(eq(id), any());
-        when(users.me(eq(id), any())).thenAnswer(call -> {
-            ((Supplier<Boolean>) call.getArgument(1)).get();
+        when(users.me(eq(id), nullable(UUID.class), org.mockito.ArgumentMatchers.<Supplier<Boolean>>any()))
+                .thenAnswer(call -> {
+            ((Supplier<Boolean>) call.getArgument(2)).get();
             return fresh;
         });
 
         controller.me(principal);
 
-        verify(users, times(1)).gitLinkRequired();
+        verify(users, times(1)).gitLinkRequired(nullable(UUID.class));
     }
 }

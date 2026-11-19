@@ -23,6 +23,10 @@ public class OutboxEvent {
 
     /** SQL representation shared by persisted UUID fields. */
     private static final String UUID_COLUMN = "CHAR(36)";
+    /** Maximum supported length of a W3C traceparent header. */
+    private static final int MAX_TRACEPARENT_LENGTH = 128;
+    /** Maximum supported length of a request correlation identifier. */
+    private static final int MAX_REQUEST_ID_LENGTH = 64;
 
     /** Unique identifier of the outbox record. */
     @Id
@@ -59,6 +63,14 @@ public class OutboxEvent {
     /** Serialized JSON payload of the event. */
     @Column(nullable = false, columnDefinition = "JSON")
     private String payload;
+
+    /** W3C traceparent captured with the originating transaction. */
+    @Column(name = "traceparent", length = MAX_TRACEPARENT_LENGTH)
+    private String traceparent;
+
+    /** Request id captured with the originating transaction. */
+    @Column(name = "request_id", length = MAX_REQUEST_ID_LENGTH)
+    private String requestId;
 
     /** Current publication status of the outbox event. */
     @Enumerated(EnumType.STRING)
@@ -145,6 +157,19 @@ public class OutboxEvent {
     }
 
     /**
+     * Attaches correlation values captured when the business transaction created the event.
+     *
+     * @param originatingTraceparent W3C trace context, if available
+     * @param originatingRequestId request correlation identifier, if available
+     * @return this pending event with its correlation values
+     */
+    public OutboxEvent withCorrelation(String originatingTraceparent, String originatingRequestId) {
+        this.traceparent = originatingTraceparent;
+        this.requestId = originatingRequestId;
+        return this;
+    }
+
+    /**
      * Marks the event as successfully published.
      * Subclasses that override must still update status and published timestamps.
      */
@@ -197,6 +222,7 @@ public class OutboxEvent {
         clearLease();
     }
 
+    // Clearing all three fields releases a claim and restores immediate eligibility.
     @SuppressWarnings("PMD.NullAssignment")
     private void clearLease() {
         this.leaseToken = null;
@@ -289,6 +315,16 @@ public class OutboxEvent {
      */
     public String getPayload() {
         return payload;
+    }
+
+    /** @return persisted traceparent from the originating request */
+    public String getTraceparent() {
+        return traceparent;
+    }
+
+    /** @return persisted request id from the originating request */
+    public String getRequestId() {
+        return requestId;
     }
 
     /**

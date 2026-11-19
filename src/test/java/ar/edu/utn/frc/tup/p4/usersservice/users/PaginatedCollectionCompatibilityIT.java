@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
@@ -41,6 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** Compares complete legacy HTTP collections with every opt-in page, not just DTO shapes. */
 @Transactional
 class PaginatedCollectionCompatibilityIT extends AbstractIntegrationTest {
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
     @Autowired UserRepository users;
     @Autowired EmailWhitelistRepository entries;
     @Autowired WhitelistRequestRepository requests;
@@ -49,6 +51,7 @@ class PaginatedCollectionCompatibilityIT extends AbstractIntegrationTest {
     @Autowired ObjectMapper mapper;
     @Autowired WebApplicationContext context;
     @Autowired EntityManager entityManager;
+    @Autowired InitialPackAssignment initialPacks;
     private MockMvc mvc;
     private User actor;
     private String prefix;
@@ -64,11 +67,12 @@ class PaginatedCollectionCompatibilityIT extends AbstractIntegrationTest {
     }
 
     private User user(Role role, AccountStatus accountStatus, int index) {
-        User row = User.create("Compatibility", "Person" + index, prefix + index + "@example.com", "hash", role, "v1");
+        User row = User.createForOrganization(TUP_ID, "Compatibility", "Person" + index, prefix + index + "@example.com", "hash", role, "v1");
         row.forceStatusForTest(accountStatus);
         row.completeOnboarding(true);
         row.clearFirstLogin();
         users.saveAndFlush(row);
+        initialPacks.forRole(row.getId(), role);
         jdbc.update("UPDATE users SET created_at = ? WHERE id = ?", java.sql.Timestamp.from(START.plusSeconds(index)), row.getId().toString());
         return row;
     }
@@ -78,7 +82,7 @@ class PaginatedCollectionCompatibilityIT extends AbstractIntegrationTest {
         entityManager.clear();
         return mapper.readTree(mvc.perform(get("/api/users" + route + "?" + parameters)
                         .header("X-Principal-Type", "user").header("X-User-Id", actor.getId().toString())
-                        .header("X-User-Roles", actor.getRole().name()))
+                        .header("X-User-Roles", actor.getRole().name()).header("X-Organization-Id", TUP_ID.toString()))
                 .andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith("application/json"))
                 .andReturn().getResponse().getContentAsString());
     }
@@ -116,7 +120,13 @@ class PaginatedCollectionCompatibilityIT extends AbstractIntegrationTest {
         if (!role.equals("ADMIN")) {
             actor = user(Role.valueOf(role), AccountStatus.ACTIVE, 400);
         }
-        List<JsonNode> legacy = rows(read("", ""));
+        List<JsonNode> legacy = new ArrayList<>();
+        for (int page = 0, pages = 1; page < pages; page++) {
+            JsonNode response = read("", "size=100&page=" + page);
+            pages = response.get("total_pages").intValue();
+            legacy.addAll(rows(response.get("items")));
+        }
+        assertThat(legacy.size()).isGreaterThan(100);
         JsonNode first = read("/paged", "");
         assertThat(first.get("page").intValue()).isZero();
         assertThat(first.get("size").intValue()).isEqualTo(20);
@@ -128,7 +138,7 @@ class PaginatedCollectionCompatibilityIT extends AbstractIntegrationTest {
     @Test
     void request_pages_reconstruct_full_legacy_queue_and_summary_including_nullable_resolution() throws Exception {
         for (int index = 0; index < 108; index++) {
-            var row = WhitelistRequest.create(prefix + index + "@queue.example.com", actor.getId(), "",
+            var row = WhitelistRequest.createForOrganization(TUP_ID, prefix + index + "@queue.example.com", actor.getId(), "",
                     START.plusSeconds(index), START.plusSeconds(1000));
             if (index == 105) {
                 row.approve(actor.getId());
@@ -165,7 +175,7 @@ class PaginatedCollectionCompatibilityIT extends AbstractIntegrationTest {
     void enhanced_path_without_effective_filters_preserves_legacy_defaults_and_every_row(String route) throws Exception {
         for (int index = 0; index < 25; index++) {
             if (route.equals("/whitelist")) {
-                var row = entries.saveAndFlush(EmailWhitelist.create(prefix + index + "@example.com", Role.PROFESSOR, actor.getId()));
+                var row = entries.saveAndFlush(EmailWhitelist.createForOrganization(TUP_ID, prefix + index + "@example.com", Role.PROFESSOR, actor.getId()));
                 jdbc.update("UPDATE email_whitelist SET created_at = ? WHERE id = ?", java.sql.Timestamp.from(START.plusSeconds(index)), row.getId().toString());
             } else {
                 history.saveAndFlush(LoginHistory.create(actor.getId(), START.plusSeconds(index), "203.0.113.8", null, null, null));
@@ -188,7 +198,8 @@ class PaginatedCollectionCompatibilityIT extends AbstractIntegrationTest {
         assertThat(empty.get("total_elements").intValue()).isZero();
         assertThat(empty.get("total_pages").intValue()).isZero();
         mvc.perform(get("/api/users" + route + "?" + filter + "&page=1").header("X-Principal-Type", "user")
-                        .header("X-User-Id", actor.getId().toString()).header("X-User-Roles", "ADMIN"))
+                        .header("X-User-Id", actor.getId().toString()).header("X-User-Roles", "ADMIN")
+                        .header("X-Organization-Id", TUP_ID.toString()))
                 .andExpect(status().isBadRequest()).andExpect(content().contentTypeCompatibleWith("application/problem+json"))
                 .andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()));
     }
@@ -199,7 +210,8 @@ class PaginatedCollectionCompatibilityIT extends AbstractIntegrationTest {
         assertThat(read(route, "legacyIgnoredKey=value&legacyIgnoredKey=again")).isEqualTo(read(route, ""));
         String filter = route.equals("/whitelist") ? "email=" : "city=";
         mvc.perform(get("/api/users" + route + "?" + filter + "&legacyIgnoredKey=value").header("X-Principal-Type", "user")
-                        .header("X-User-Id", actor.getId().toString()).header("X-User-Roles", "ADMIN"))
+                        .header("X-User-Id", actor.getId().toString()).header("X-User-Roles", "ADMIN")
+                        .header("X-Organization-Id", TUP_ID.toString()))
                 .andExpect(status().isBadRequest()).andExpect(content().contentTypeCompatibleWith("application/problem+json"))
                 .andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()));
     }

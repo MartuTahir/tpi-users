@@ -1,11 +1,15 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationKind;
+import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenSpec;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,10 +35,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 class InvitationRevocationIT extends AbstractIntegrationTest {
 
     private static final String PATH = "/api/users/invitations";
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     @LocalServerPort int port;
     @Autowired InvitationTokenService tokens;
     @Autowired OutboxRepository outbox;
+    @Autowired FactoryPackSeeder packSeeder;
+    @Autowired InitialPackAssignment initialPacks;
     @Autowired UserRepository repo;
 
     private UUID adminId;
@@ -47,12 +54,16 @@ class InvitationRevocationIT extends AbstractIntegrationTest {
     }
 
     private UUID activeAccount(Role role) {
-        User u = User.create("Caller", "Account", role.name().toLowerCase() + "-" + UUID.randomUUID() + "@utn.edu.ar",
+        User u = User.createForOrganization(TUP_ID, "Caller", "Account",
+                role.name().toLowerCase() + "-" + UUID.randomUUID() + "@utn.edu.ar",
                 "$2a$12$h", role, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         u.completeOnboarding(true);
         u.clearFirstLogin();
-        return repo.saveAndFlush(u).getId();
+        UUID id = repo.saveAndFlush(u).getId();
+        packSeeder.seed();
+        initialPacks.forRole(id, role);
+        return id;
     }
 
     private String uniqueEmail(String prefix) {
@@ -60,8 +71,8 @@ class InvitationRevocationIT extends AbstractIntegrationTest {
     }
 
     private String issue(UUID cohort, String email) {
-        return tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.NEW,
-                "Programacion IV", Duration.ofHours(72), false).secret();
+        return tokens.issueOrReuse(new InvitationTokenSpec(cohort, email, UUID.randomUUID(), InvitationKind.NEW,
+                "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
     }
 
     private HttpResponse<String> delete(String query, UUID callerId, String roles) throws Exception {
@@ -69,6 +80,7 @@ class InvitationRevocationIT extends AbstractIntegrationTest {
                         .uri(URI.create("http://localhost:" + port + PATH + query))
                         .header("X-Principal-Type", "user")
                         .header("X-User-Id", callerId.toString())
+                        .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                         .header("X-User-Roles", roles)
                         .DELETE().build(),
                 HttpResponse.BodyHandlers.ofString());
@@ -88,6 +100,7 @@ class InvitationRevocationIT extends AbstractIntegrationTest {
         String first = issue(cohort, uniqueEmail("revoke-a"));
         String second = issue(cohort, uniqueEmail("revoke-b"));
         String other = issue(otherCohort, uniqueEmail("revoke-c"));
+        assertThat(tokens.organizationForCohort(cohort)).contains(TUP_ID);
 
         HttpResponse<String> response = delete("?course_cohort_id=" + cohort, adminId, "ADMIN");
 

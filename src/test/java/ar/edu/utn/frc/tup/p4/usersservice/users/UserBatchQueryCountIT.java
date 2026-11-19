@@ -39,6 +39,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Import(UserBatchQueryCountIT.StatisticsConfig.class)
 class UserBatchQueryCountIT extends AbstractIntegrationTest {
 
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     @LocalServerPort
     int port;
 
@@ -81,7 +83,8 @@ class UserBatchQueryCountIT extends AbstractIntegrationTest {
         UserProfileDetails accessed = UserProfileDetails.create(u1.getId());
         accessed.recordAccess();
         profileDetailsRepository.saveAndFlush(accessed);
-        whitelistRepository.saveAndFlush(EmailWhitelist.create(invited, Role.STUDENT, u2.getId()));
+        whitelistRepository.saveAndFlush(
+                EmailWhitelist.createForOrganization(TUP_ID, invited, Role.STUDENT, u2.getId()));
 
         // 1. Empty list -> 0 statements
         statistics.clear();
@@ -115,7 +118,8 @@ class UserBatchQueryCountIT extends AbstractIntegrationTest {
     }
 
     private User saveActiveUser(String email) {
-        User user = User.create(
+        User user = User.createForOrganization(
+                TUP_ID,
                 "Query",
                 "User",
                 email,
@@ -133,6 +137,7 @@ class UserBatchQueryCountIT extends AbstractIntegrationTest {
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
                 .header(IdentityHeaders.SERVICE_ID, "course-service")
                 .header(IdentityHeaders.SERVICE_SCOPES, "MS,users.roster.read")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build();
         return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());

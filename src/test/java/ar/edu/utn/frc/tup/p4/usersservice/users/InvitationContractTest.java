@@ -64,6 +64,7 @@ class InvitationContractTest {
         assertThat(root.get("producer").asText()).isEqualTo("tema-02-cursos-matricula");
         assertThat(batch.batchId()).isEqualTo(UUID.fromString("b1a2c3d4-e5f6-47a8-9b0c-1d2e3f4a5b6c"));
         assertThat(batch.courseName()).isEqualTo("Programacion IV");
+        assertThat(batch.organizationId()).isEqualTo(UUID.fromString("00000000-0000-4000-8000-000000000001"));
         assertThat(batch.linkTtlSeconds()).isEqualTo(604800);
         assertThat(batch.resend()).isFalse();
         assertThat(batch.entries()).hasSize(2);
@@ -82,6 +83,9 @@ class InvitationContractTest {
         assertThat(classified.entries().get(2).kind()).isEqualTo("SKIPPED");
         assertThat(classified.entries().get(2).reason()).isEqualTo("NOT_A_STUDENT");
         assertThat(classified.entries().get(2).expiresAt()).isNull();
+        assertThat(classified.entries().get(0).mailQueued()).isFalse();
+        assertThat(classified.entries().get(1).mailQueued()).isTrue();
+        assertThat(classified.entries().get(2).mailQueued()).isNull();
         assertThat(serialized).isEqualTo(payload);
     }
 
@@ -127,7 +131,8 @@ class InvitationContractTest {
         root.get("payload").fieldNames().forEachRemaining(payloadKeys::add);
 
         assertThat(keys).containsExactlyInAnyOrder(
-                "event_id", "event_type", "event_version", "timestamp", "producer", "payload");
+                "event_id", "event_type", "event_version", "timestamp", "producer",
+                "organization_id", "payload");
         assertThat(payloadKeys).containsExactlyInAnyOrder("to", "variables", "correlation_id");
         assertThat(root.toString())
                 .doesNotContain("eventId", "eventType", "eventVersion", "correlationId");
@@ -140,7 +145,7 @@ class InvitationContractTest {
                         CohortInvitationsClassifiedPayload.class)));
 
         assertThat(classified.toString())
-                .contains("roster_entry_id").contains("expires_at")
-                .doesNotContain("rosterEntryId").doesNotContain("expiresAt");
+                .contains("roster_entry_id").contains("expires_at").contains("mail_queued")
+                .doesNotContain("rosterEntryId").doesNotContain("expiresAt").doesNotContain("mailQueued");
     }
 }

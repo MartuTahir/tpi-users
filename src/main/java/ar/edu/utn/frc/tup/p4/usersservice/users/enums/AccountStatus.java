@@ -8,6 +8,8 @@ public enum AccountStatus {
     PENDING_COURSE,
     /** Passed every gate; the account can use the platform normally. */
     ACTIVE,
+    /** Temporarily disabled by a platform operator without deleting its history. */
+    SUSPENDED,
     /** Logically deactivated (non-negotiable 6); a terminal state. */
     DEACTIVATED
 }

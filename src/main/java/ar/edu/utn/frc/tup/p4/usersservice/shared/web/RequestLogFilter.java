@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
-@SuppressWarnings("PMD.AtLeastOneConstructor")
+@SuppressWarnings({"PMD.AtLeastOneConstructor", "PMD.CommentSize"})
 public class RequestLogFilter extends OncePerRequestFilter {
 
     // Without this filter, following a request end to end is impossible: the
@@ -44,6 +44,23 @@ public class RequestLogFilter extends OncePerRequestFilter {
     /** MDC key that carries the trace id. */
     private static final String MDC_TRACE_ID = "traceId";
 
+    /** MDC key that carries the validated W3C traceparent header. */
+    private static final String MDC_TRACEPARENT = "traceparent";
+
+    /** MDC key that carries the organization of the request, printed by the log pattern. */
+    private static final String MDC_ORGANIZATION_ID = "organizationId";
+
+    /** Organization claim forwarded by the gateway. */
+    private static final String ORGANIZATION_HEADER = "X-Organization-Id";
+
+    /** Query parameter a service asserts its organization with (P9). */
+    private static final String ORGANIZATION_PARAM = "organization_id";
+
+
+    /** Only a UUID is logged as the organization: anything else is left out. */
+    private static final Pattern UUID_TEXT =
+            Pattern.compile("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
+
     /**
      * The header is chosen by the caller and ends up in a log file: a value
      * with line breaks manufactures fake log lines. Only something that can be
@@ -58,6 +75,10 @@ public class RequestLogFilter extends OncePerRequestFilter {
 
     /** Minimum dash-separated parts of a W3C traceparent header. */
     private static final int TRACEPARENT_MIN_PARTS = 3;
+    /** Required component count for a complete W3C traceparent header. */
+    private static final int TRACEPARENT_COMPONENT_COUNT = 4;
+    /** Index of the trace flags component in a W3C traceparent header. */
+    private static final int TRACEPARENT_FLAGS_INDEX = 3;
 
     /**
      * Copies the ids into the MDC, serves the request and logs one line with
@@ -72,17 +93,55 @@ public class RequestLogFilter extends OncePerRequestFilter {
                                     FilterChain chain) throws ServletException, IOException {
         long start = System.nanoTime();
         putInMdc(MDC_REQUEST_ID, req.getHeader("X-Request-Id"));
-        putInMdc(MDC_TRACE_ID, traceIdFrom(req.getHeader("traceparent")));
+        String traceparent = traceparentFrom(req.getHeader("traceparent"));
+        putInMdc(MDC_TRACEPARENT, traceparent);
+        putInMdc(MDC_TRACE_ID, traceIdFrom(traceparent));
+        putOrganizationInMdc(req);
         try {
             chain.doFilter(req, res);
         } finally {
             // Never log the body or the Authorization header: a token in a log
             // file is a stolen token, it just takes someone reading logs.
-            LOG.info("{} {} -> {} ({} ms)", req.getMethod(), req.getRequestURI(),
-                    res.getStatus(), (System.nanoTime() - start) / NANOS_PER_MILLISECOND);
+            LOG.info("{} {} -> {} ({} ms) client_id={} aud={} org_id={} scopes={} result={} on_behalf_of={}",
+                    req.getMethod(), req.getRequestURI(), res.getStatus(),
+                    (System.nanoTime() - start) / NANOS_PER_MILLISECOND,
+                    mdc("serviceTokenClientId"), mdc("serviceTokenAudience"),
+                    first(mdc("serviceTokenOrganizationId"), mdc(MDC_ORGANIZATION_ID)),
+                    mdc("serviceTokenScopes"), mdc("serviceTokenResult"), mdc("serviceTokenOnBehalfOf"));
             MDC.remove(MDC_REQUEST_ID);
             MDC.remove(MDC_TRACE_ID);
+            MDC.remove(MDC_TRACEPARENT);
+            MDC.remove(MDC_ORGANIZATION_ID);
+            MDC.remove("serviceTokenClientId");
+            MDC.remove("serviceTokenAudience");
+            MDC.remove("serviceTokenOrganizationId");
+            MDC.remove("serviceTokenScopes");
+            MDC.remove("serviceTokenResult");
+            MDC.remove("serviceTokenOnBehalfOf");
         }
+    }
+
+    /**
+     * Logs the organization the gateway header names or, for a service call, the one it asserts.
+     * It is only a log field: GatewayIdentityFilter still decides which organization is trusted.
+     *
+     * @param req the incoming request
+     */
+    private void putOrganizationInMdc(HttpServletRequest req) {
+        String header = req.getHeader(ORGANIZATION_HEADER);
+        String organization = header != null ? header.trim() : req.getParameter(ORGANIZATION_PARAM);
+        if (organization != null && UUID_TEXT.matcher(organization.trim()).matches()) {
+            MDC.put(MDC_ORGANIZATION_ID, organization.trim());
+        }
+    }
+
+    private static String mdc(String key) {
+        String value = MDC.get(key);
+        return value == null ? "" : value;
+    }
+
+    private static String first(String preferred, String fallback) {
+        return preferred.isEmpty() ? fallback : preferred;
     }
 
     private void putInMdc(String key, String value) {
@@ -104,5 +163,19 @@ public class RequestLogFilter extends OncePerRequestFilter {
         String[] parts = traceparent.split("-");
         return parts.length >= TRACEPARENT_MIN_PARTS && parts[1].matches("[0-9a-f]{32}")
                 ? parts[1] : null;
+    }
+
+    private String traceparentFrom(String value) {
+        if (value == null) {
+            return null;
+        }
+        String[] parts = value.toLowerCase(java.util.Locale.ROOT).split("-", -1);
+        if (parts.length != TRACEPARENT_COMPONENT_COUNT || !parts[0].matches("[0-9a-f]{2}") || "ff".equals(parts[0])
+                || !parts[1].matches("[0-9a-f]{32}") || parts[1].matches("0{32}")
+                || !parts[2].matches("[0-9a-f]{16}") || parts[2].matches("0{16}")
+                || !parts[TRACEPARENT_FLAGS_INDEX].matches("[0-9a-f]{2}")) {
+            return null;
+        }
+        return String.join("-", parts);
     }
 }

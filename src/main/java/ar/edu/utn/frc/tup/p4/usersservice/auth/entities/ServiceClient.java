@@ -145,4 +145,13 @@ public class ServiceClient extends BaseSoftDeletableEntity {
     public Set<String> getAllowedTokenTypes() {
         return Collections.unmodifiableSet(allowedTokenTypes);
     }
+
+    /**
+     * Returns the free-form description shown to operators.
+     *
+     * @return the description, or {@code null} when none was given
+     */
+    public String getDescription() {
+        return description;
+    }
 }

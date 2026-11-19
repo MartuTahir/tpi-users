@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.tokens.TokenClaims;
 import ar.edu.utn.frc.tup.p4.usersservice.config.JwtProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.ServiceTokenProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -11,6 +12,7 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -34,8 +36,17 @@ public class InternalServiceTokenProvider implements ServiceTokenProvider {
     /** This service's id, sent as the token subject. */
     private final String serviceId;
 
-    /** One token per (audience, scopes) until close to its expiry. */
+    /** Upper bound on cached tokens when none is given. */
+    private static final int DEFAULT_MAX_ENTRIES = 256;
+
+    /** Marks the organization slot of the cache key for a token with no organization. */
+    private static final String NO_ORGANIZATION = "-";
+
+    /** One token per (audience, organization, scopes) until close to its expiry. */
     private final Map<String, CachedToken> cache = new ConcurrentHashMap<>();
+
+    /** Most tokens kept at once; past it a fresh token is signed and not cached. */
+    private final int maxEntries;
 
     /**
      * Creates the provider.
@@ -44,11 +55,26 @@ public class InternalServiceTokenProvider implements ServiceTokenProvider {
      * @param jwtProperties supplies the service token lifetime
      * @param applicationName this service's id
      */
+    @Autowired
     public InternalServiceTokenProvider(TokenService tokenService, JwtProperties jwtProperties,
                                         @Value("${spring.application.name}") String applicationName) {
+        this(tokenService, jwtProperties, applicationName, DEFAULT_MAX_ENTRIES);
+    }
+
+    /**
+     * Creates the provider with an explicit cache bound.
+     *
+     * @param tokenService signs the token
+     * @param jwtProperties supplies the service token lifetime
+     * @param applicationName this service's id
+     * @param cacheLimit most tokens kept in the cache at once
+     */
+    public InternalServiceTokenProvider(TokenService tokenService, JwtProperties jwtProperties,
+                                        String applicationName, int cacheLimit) {
         this.tokens = tokenService;
         this.ttl = jwtProperties.serviceTtl();
         this.serviceId = applicationName;
+        this.maxEntries = cacheLimit;
     }
 
     /**
@@ -57,13 +83,47 @@ public class InternalServiceTokenProvider implements ServiceTokenProvider {
      */
     @Override
     public String tokenFor(String audience, Set<String> scopes) {
-        String key = audience + ' ' + String.join(" ", new TreeSet<>(scopes));
-        return cache.compute(key, (k, cached) -> cached != null && cached.isFresh()
-                ? cached
-                : new CachedToken(
-                        tokens.signServiceToken(TokenClaims.forService(serviceId, audience, scopes).build()),
-                        Instant.now().plus(ttl)))
-                .token();
+        return cachedToken(audience, scopes, null);
+    }
+
+    /**
+     * {@inheritDoc} The organization is part of the cache key, so a token
+     * signed for one organization is never handed out for another.
+     */
+    @Override
+    public String tokenFor(String audience, Set<String> scopes, UUID organizationId) {
+        if (organizationId == null) {
+            throw new IllegalArgumentException("organizationId is required for an organization-scoped service token");
+        }
+        return cachedToken(audience, scopes, organizationId);
+    }
+
+    /** Number of tokens currently cached.
+     * @return the cache size
+     */
+    public int cachedTokens() {
+        return cache.size();
+    }
+
+    private synchronized String cachedToken(String audience, Set<String> scopes, UUID organizationId) {
+        String key = audience + ' ' + (organizationId == null ? NO_ORGANIZATION : organizationId) + ' '
+                + String.join(" ", new TreeSet<>(scopes));
+        CachedToken cached = cache.get(key);
+        if (cached != null && cached.isFresh()) {
+            return cached.token();
+        }
+        TokenClaims.Builder claims = TokenClaims.forService(serviceId, audience, scopes);
+        if (organizationId != null) {
+            claims.withOrganizationId(organizationId);
+        }
+        CachedToken signed = new CachedToken(tokens.signServiceToken(claims.build()), Instant.now().plus(ttl));
+        if (cache.size() >= maxEntries && !cache.containsKey(key)) {
+            cache.values().removeIf(entry -> !entry.isFresh());
+        }
+        if (cache.size() < maxEntries || cache.containsKey(key)) {
+            cache.put(key, signed);
+        }
+        return signed.token();
     }
 
     /**

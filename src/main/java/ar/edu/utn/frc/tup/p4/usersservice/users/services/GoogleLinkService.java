@@ -51,7 +51,7 @@ public class GoogleLinkService {
     private final GoogleAccountEvents accountEvents;
     /** Checks the Google token. */
     private final GoogleIdentityVerifier verifier;
-    /** Rejects institutional addresses. */
+    /** Rejects a missing address (and, for the backup, the account's main address). */
     private final SecondaryEmailDomainPolicy policy;
     /** The backup-address flow, for the proof link a Google link makes obsolete. */
     private final SecondaryEmailService secondaryEmail;
@@ -68,7 +68,7 @@ public class GoogleLinkService {
      * @param mailPublisher outbox mail publisher
      * @param googleEvents outbox writer for the Google link events
      * @param googleVerifier checks the Google token
-     * @param domainPolicy rejects institutional addresses
+     * @param domainPolicy rejects a missing address or the account's main address
      * @param secondaryEmailService the backup-address flow
      * @param rateLimits activation-sized quota
      * @param otpProperties code lifetime
@@ -112,11 +112,12 @@ public class GoogleLinkService {
         if (user.isGoogleLinked()) {
             throw ApiException.googleAlreadyLinked();
         }
-        if (users.findByGoogleSubAndDeletedAtIsNull(identity.subject()).isPresent()) {
+        if (users.findByOrganizationIdAndGoogleSubAndDeletedAtIsNull(
+                user.getOrganizationId(), identity.subject()).isPresent()) {
             throw ApiException.googleSubjectTaken();
         }
-        policy.reject(identity.email(), user.getEmail());
-        if (users.takenBySomeoneElse(identity.email(), userId)) {
+        policy.rejectForGoogle(identity.email());
+        if (users.takenBySomeoneElse(user.getOrganizationId(), identity.email(), userId)) {
             throw ApiException.secondaryEmailTaken();
         }
         if (replaces(user, identity.email()) && !acceptReplacement) {
@@ -161,7 +162,9 @@ public class GoogleLinkService {
             throw taken;
         }
         accountEvents.linked(userId, intent.sub(), intent.email(), replaced);
-        secondaryEmail.invalidateProofLink(userId);
+        if (!user.isGoogleOnMainEmail()) {
+            secondaryEmail.invalidateProofLink(userId);
+        }
         String stored = tokens.find(intentKey(userId)).orElse(null);
         OnRollback.run(() -> restoreIntent(userId, stored));
         tokens.consume(intentKey(userId));
@@ -191,11 +194,12 @@ public class GoogleLinkService {
         if (user.isGoogleLinked()) {
             throw ApiException.googleAlreadyLinked();
         }
-        if (users.findByGoogleSubAndDeletedAtIsNull(intent.sub()).isPresent()) {
+        if (users.findByOrganizationIdAndGoogleSubAndDeletedAtIsNull(
+                user.getOrganizationId(), intent.sub()).isPresent()) {
             throw ApiException.googleSubjectTaken();
         }
-        policy.reject(intent.email(), user.getEmail());
-        if (users.takenBySomeoneElse(intent.email(), user.getId())) {
+        policy.rejectForGoogle(intent.email());
+        if (users.takenBySomeoneElse(user.getOrganizationId(), intent.email(), user.getId())) {
             throw ApiException.secondaryEmailTaken();
         }
         if (replaces(user, intent.email()) && !intent.replacementAccepted()) {
@@ -204,8 +208,10 @@ public class GoogleLinkService {
     }
 
     // Whether linking the address would release a different backup address.
+    // The main e-mail is not a backup, so linking it leaves the backup alone.
     private static boolean replaces(User user, String email) {
-        return user.getSecondaryEmail() != null && !user.getSecondaryEmail().equals(email);
+        return !email.equalsIgnoreCase(user.getEmail())
+                && user.getSecondaryEmail() != null && !user.getSecondaryEmail().equals(email);
     }
 
     private static ApiException takenBy(DataIntegrityViolationException conflict) {

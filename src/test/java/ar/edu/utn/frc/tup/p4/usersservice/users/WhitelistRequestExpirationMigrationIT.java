@@ -50,11 +50,16 @@ class WhitelistRequestExpirationMigrationIT extends AbstractIntegrationTest {
                 WHERE table_schema = DATABASE() AND table_name = 'whitelist_requests'
                   AND index_name = 'idx_whitelist_requests_due' ORDER BY seq_in_index
                 """, String.class)).containsExactly("status", "expires_at");
-        assertThat(jdbc.queryForObject("""
-                SELECT non_unique FROM information_schema.statistics
+        assertThat(jdbc.queryForList("""
+                SELECT column_name FROM information_schema.statistics
                 WHERE table_schema = DATABASE() AND table_name = 'whitelist_requests'
-                  AND index_name = 'uq_whitelist_request_pending'
-                """, Integer.class)).isZero();
+                  AND index_name = 'uq_whitelist_requests_organization_pending' ORDER BY seq_in_index
+                """, String.class)).containsExactly("organization_id", "pending_email");
+        assertThat(jdbc.queryForList("""
+                SELECT column_name FROM information_schema.statistics
+                WHERE table_schema = DATABASE() AND table_name = 'whitelist_requests'
+                  AND index_name = 'uq_whitelist_requests_platform_pending' ORDER BY seq_in_index
+                """, String.class)).containsExactly("platform_pending_email");
         assertThat(jdbc.queryForObject("""
                 SELECT extra FROM information_schema.columns
                 WHERE table_schema = DATABASE() AND table_name = 'whitelist_requests' AND column_name = 'pending_email'

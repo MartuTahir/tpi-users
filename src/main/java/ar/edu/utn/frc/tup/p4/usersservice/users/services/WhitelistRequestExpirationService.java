@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.WhitelistRequestProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParameters;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.WhitelistRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.DueRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
@@ -26,16 +27,22 @@ public class WhitelistRequestExpirationService {
     /** Existing UTC clock used for creation and human-resolution guards. */
     private final Clock clock;
 
+    /** Parameters Backoffice can change; the request lifetime is one of them. */
+    private final DynamicParameters dynamicParameters;
+
     /**
      * @param repository source of requests
      * @param requestProperties configured deadline policy
      * @param requestClock existing UTC clock
+     * @param dynamicParametersCache the parameters Backoffice can change
      */
     public WhitelistRequestExpirationService(WhitelistRequestRepository repository,
-                                             WhitelistRequestProperties requestProperties, Clock requestClock) {
+                                             WhitelistRequestProperties requestProperties, Clock requestClock,
+                                             DynamicParameters dynamicParametersCache) {
         this.requests = repository;
         this.properties = requestProperties;
         this.clock = requestClock;
+        this.dynamicParameters = dynamicParametersCache;
     }
 
     /**
@@ -46,8 +53,21 @@ public class WhitelistRequestExpirationService {
      * @return a new pending entity to persist in the caller's transaction
      */
     public WhitelistRequest newRequest(String email, UUID requester, String reason) {
+        return newRequest(null, email, requester, reason);
+    }
+
+    /**
+     * Creates a request in the supplied organization or platform namespace.
+     * @param email the account email address.
+     * @param organizationId the organization identifier that scopes the operation.
+     * @param reason the request reason.
+     * @param requester the account that submitted the request.
+     * @return the new pending request identifier
+     */
+    public WhitelistRequest newRequest(UUID organizationId, String email, UUID requester, String reason) {
         Instant now = clock.instant();
-        return WhitelistRequest.create(email, requester, reason, now, now.plus(properties.expirationTtl()));
+        return WhitelistRequest.createForOrganization(organizationId, email, requester, reason,
+                now, now.plus(dynamicParameters.whitelistRequestExpiration()));
     }
 
     /**

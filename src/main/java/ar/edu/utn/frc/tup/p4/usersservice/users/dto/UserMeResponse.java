@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Mascot;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -28,6 +29,8 @@ public record UserMeResponse(String id,
                              @JsonProperty("secondary_email_verified") boolean secondaryEmailVerified,
                              @JsonProperty("google_linked") boolean googleLinked,
                              @JsonProperty("google_email") String googleEmail,
+                             @JsonProperty("organization_id") String organizationId,
+                             @JsonProperty("organization_slug") String organizationSlug,
                              @JsonProperty("current_terms_version") String currentTermsVersion,
                              @JsonProperty("current_terms_enforcement_date") Instant currentTermsEnforcementDate,
                              @JsonProperty("terms_reacceptance_required") boolean termsReacceptanceRequired,
@@ -37,4 +40,5 @@ public record UserMeResponse(String id,
                              @JsonProperty("terms_last_seen_version") String termsLastSeenVersion,
                              @JsonProperty("scheduled_terms_version") String scheduledTermsVersion,
                              @JsonProperty("scheduled_terms_revision") String scheduledTermsRevision,
-                             @JsonProperty("git_link_required") boolean gitLinkRequired) { }
+                             @JsonProperty("git_link_required") boolean gitLinkRequired,
+                             @JsonProperty("mascot") Mascot mascot) { }

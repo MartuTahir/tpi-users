@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.config.PaginationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
@@ -30,25 +31,29 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Transactional
 @TestPropertySource(properties = {"users.pagination.default-size=8", "users.pagination.max-size=12"})
 class PaginationConfigurationIT extends AbstractIntegrationTest {
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
     @Autowired UserRepository users;
     @Autowired PaginationProperties pagination;
     @Autowired WebApplicationContext context;
+    @Autowired InitialPackAssignment initialPacks;
     private User admin;
     private MockMvc mvc;
 
     @BeforeEach
     void setup() {
-        admin = User.create("Configured", "Admin", UUID.randomUUID() + "@example.com", "hash", Role.ADMIN, "v1");
+        admin = User.createForOrganization(TUP_ID, "Configured", "Admin", UUID.randomUUID() + "@example.com", "hash", Role.ADMIN, "v1");
         admin.forceStatusForTest(AccountStatus.ACTIVE);
         admin.completeOnboarding(true);
         admin.clearFirstLogin();
         users.saveAndFlush(admin);
+        initialPacks.forRole(admin.getId(), Role.ADMIN);
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
     }
 
     private MockHttpServletRequestBuilder query(String route) {
         return get("/api/users" + route).header("X-Principal-Type", "user")
-                .header("X-User-Id", admin.getId().toString()).header("X-User-Roles", "ADMIN");
+                .header("X-User-Id", admin.getId().toString()).header("X-User-Roles", "ADMIN")
+                .header("X-Organization-Id", TUP_ID.toString());
     }
 
     @ParameterizedTest

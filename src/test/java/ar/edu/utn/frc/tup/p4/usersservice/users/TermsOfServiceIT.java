@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
+import ar.edu.utn.frc.tup.p4.usersservice.support.FakeBackoffice;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
@@ -11,6 +12,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsAcceptanceEventType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPack;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsAcceptanceRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
@@ -25,6 +28,7 @@ import org.hamcrest.Matcher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -78,6 +82,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * {@code legal_settings}, so relaxing it here is safe for the whole JVM.
  * Nothing here ever compares against a hardcoded version string.
  */
+@Import({TestRosterStub.Config.class, FakeBackoffice.Config.class})
 class TermsOfServiceIT extends AbstractIntegrationTest {
 
     private static final String PASSWORD = "validpassword1";
@@ -94,6 +99,8 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
     @Autowired TermsVersionEventPublisher termsEvents;
     @Autowired TermsAuditRecorder auditRecorder;
     @Autowired KafkaTopicsProperties topics;
+    @Autowired TestRosterStub roster;
+    @Autowired InitialPackAssignment initialPacks;
 
     private MockMvc mvc;
 
@@ -101,6 +108,7 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
     void setUp() {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         legalSettings.update(0, "es");
+        roster.reset();
         // Defensive: a test that asserts 7c and forgets to cancel its own
         // SCHEDULED draft must not make every later test's schedule() calls
         // fail with "already scheduled" too.
@@ -175,17 +183,22 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
     private User staffUser(String email, Role role) {
         String current = termsRepo.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE)
                 .map(TermsVersion::getVersionCode).orElse(null);
-        return activeUser(email, role, current);
+        User user = activeUser(email, role, current);
+        if (role == Role.ADMIN) {
+            initialPacks.give(user.getId(), FactoryPack.PLATFORM_SUPER_ADMIN);
+        }
+        return user;
     }
 
     private static String email(String prefix) {
-        return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
+        return prefix + "-" + UUID.randomUUID() + "@frc.utn.edu.ar";
     }
 
     private static String studentRegistrationBody(String email, String legajo, String termsVersion) {
         return """
                 {"first_names":"Ana","last_names":"Perez","legajo":"%s","email":"%s",
-                 "password":"%s","invitation_code":"PROG4-2026-A1","terms_version":"%s"}
+                 "password":"%s","invitation_code":"PROG4-2026-A1","terms_version":"%s",
+                 "organization_slug":"tup"}
                 """.formatted(legajo, email, PASSWORD, termsVersion);
     }
 
@@ -931,6 +944,24 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void the_seed_version_ships_the_final_text_for_every_role_in_es_en_and_pt() throws Exception {
+        // V130 loads the final v1.0.0 text; pt is stored even though the frontend does not offer it yet.
+        String[][] expected = {
+                {"es", "Versión 1.0.0", "Términos y Condiciones de Uso"},
+                {"en", "Version 1.0.0", "Terms and Conditions of Use"},
+                {"pt", "Versão 1.0.0", "Termos e Condições de Uso"}};
+        for (String[] locale : expected) {
+            mvc.perform(get("/api/users/public/legal/terms/v1.0.0").param("locale", locale[0]))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.change_summary").value(containsString(locale[1])))
+                    .andExpect(jsonPath("$.sections.STUDENT").value(containsString(locale[2])))
+                    .andExpect(jsonPath("$.sections.PROFESSOR").value(containsString(locale[2])))
+                    .andExpect(jsonPath("$.sections.GESTOR").value(containsString(locale[2])))
+                    .andExpect(jsonPath("$.sections.ADMIN").value(containsString(locale[2])));
+        }
+    }
+
+    @Test
     void scenario_9_a_voluntary_revoke_ends_the_session_and_loops_on_next_login() throws Exception {
         TermsVersion active = publishNow(uniqueCode("v9"), null);
         User user = activeUser(email("s9"), active.getVersionCode());
@@ -1498,6 +1529,29 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.content[0].action").value("REJECTED"))
                 .andExpect(jsonPath("$.content[0].actor_type").value("USER"))
                 .andExpect(jsonPath("$.content[0].version_code").value(active.getVersionCode()));
+    }
+
+    @Test
+    void the_audit_can_be_filtered_by_the_role_of_the_people_it_concerns() throws Exception {
+        publishNow(uniqueCode("v-role-act"), null);
+        User student = activeUser(email("srole"), null);
+        User admin = staffUser(email("admin-role"), Role.ADMIN);
+        mvc.perform(post("/api/users/me/terms/reject")
+                        .header("X-Principal-Type", "user").header("X-User-Id", student.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isNoContent());
+        draftWithoutCode(admin.getId().toString());
+
+        auditAs(admin, "?role=STUDENT&user=" + student.getEmail())
+                .andExpect(jsonPath("$.total_elements").value(1))
+                .andExpect(jsonPath("$.content[0].action").value("REJECTED"));
+        auditAs(admin, "?role=ADMIN&user=" + student.getEmail())
+                .andExpect(jsonPath("$.total_elements").value(0));
+        auditAs(admin, "?role=ADMIN&user=" + admin.getEmail())
+                .andExpect(jsonPath("$.content[0].action").value("VERSION_DRAFT_CREATED"));
+        auditAs(admin, "?role=GESTOR,STUDENT&user=" + student.getEmail())
+                .andExpect(jsonPath("$.total_elements").value(1));
+        auditAs(admin, "?role=NOT_A_ROLE").andExpect(status().isBadRequest());
     }
 
     @Test

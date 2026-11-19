@@ -106,6 +106,22 @@ public interface TokenStore {
     void deleteSession(UUID userId, String sid);
 
     /**
+     * Revokes one browser session and the refresh family linked to it.
+     * Support entry uses this when it replaces either a platform or support SID.
+     * @param userId session owner
+     * @param sid session identifier from the validated current token
+     */
+    default void revokeSessionAndFamily(UUID userId, String sid) {
+        if (sid == null || sid.isBlank()) {
+            return;
+        }
+        findSession(userId, sid).map(SessionData::familyId)
+                .filter(familyId -> familyId != null && !familyId.isBlank())
+                .ifPresent(this::revokeFamily);
+        deleteSession(userId, sid);
+    }
+
+    /**
      * Returns the most recently active session id of a user, for compatibility
      * with callers that predate the concurrent-session list.
      *
@@ -121,7 +137,16 @@ public interface TokenStore {
      */
     void deleteSession(UUID userId);
 
-    record RefreshData(UUID userId, String sid, String familyId) {
+    record RefreshData(UUID userId, String sid, String familyId, UUID organizationId) {
+        /** Preserves the constructor for platform refresh sessions.
+         *
+         * @param ownerId session owner
+         * @param sessionId session identifier
+         * @param refreshFamilyId refresh-token family identifier
+         */
+        public RefreshData(UUID ownerId, String sessionId, String refreshFamilyId) {
+            this(ownerId, sessionId, refreshFamilyId, null);
+        }
     }
 
     /**
@@ -155,18 +180,30 @@ public interface TokenStore {
     sealed interface RotationResult {
 
         /**
-         * This caller consumed the token and is the only one that may issue its successor.
-         *
-         * @param data the session and family data the token referred to
-         */
+     * This caller consumed the token and is the only one that may issue its successor.
+     *
+     * @param data the session and family data the token referred to
+     */
         record Rotated(RefreshData data) implements RotationResult {
         }
 
         /**
-         * The token had already been rotated: somebody is replaying it.
-         *
-         * @param familyId the family the replayed token belongs to
-         */
+     * The token was rotated moments ago and its successor has not been used
+     * yet: the caller lost a concurrent race or never received the response
+     * (a reload mid-request). It gets the same successor, so the family still
+     * has a single live refresh token.
+     *
+     * @param data         the session and family data the token referred to
+     * @param successorJti the refresh token the first rotation issued
+     */
+        record Retried(RefreshData data, String successorJti) implements RotationResult {
+        }
+
+        /**
+     * The token had already been rotated: somebody is replaying it.
+     *
+     * @param familyId the family the replayed token belongs to
+     */
         record Reused(String familyId) implements RotationResult {
         }
 
@@ -183,11 +220,18 @@ public interface TokenStore {
      * with the same token both pass the checks and both get a new pair, which
      * defeats reuse detection.
      *
-     * @param jti       the refresh token id
-     * @param markerTtl how long the "already rotated" marker is kept
-     * @return whether the token was rotated, replayed or is unknown
+     * <p>For {@code grace} after a rotation, presenting the same token again
+     * answers {@link RotationResult.Retried} with {@code successorJti} while
+     * that successor has not been rotated itself. Past the grace, or once the
+     * successor was used, it is {@link RotationResult.Reused}.
+     *
+     * @param jti          the refresh token id
+     * @param successorJti the id the caller will issue if this call rotates the token
+     * @param markerTtl    how long the "already rotated" marker is kept
+     * @param grace        how long a retry may still receive the successor; zero disables it
+     * @return whether the token was rotated, retried, replayed or is unknown
      */
-    RotationResult rotateRefresh(String jti, Duration markerTtl);
+    RotationResult rotateRefresh(String jti, String successorJti, Duration markerTtl, Duration grace);
 
     /**
      * Revokes the whole token family.

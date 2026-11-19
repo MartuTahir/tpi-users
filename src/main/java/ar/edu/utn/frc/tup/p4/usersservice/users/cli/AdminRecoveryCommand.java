@@ -8,7 +8,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEvent
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPack;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -39,12 +42,17 @@ public class AdminRecoveryCommand {
     private final PasswordEncoder encoder;
     /** Configured hash of the installation recovery secret. */
     private final String secretHash;
+    /** Serializes platform/organization primary-email claims. */
+    private final UserEmailScopeGuard emailScopeGuard;
+
     /** Template that wraps the creation in a transaction. */
     private final TransactionTemplate tx;
     /** Publisher of the break-glass audit event. */
     private final AccountEventPublisher events;
     /** Publisher of break-glass e-mail alerts. */
     private final NotificationEventPublisher mails;
+    /** Gives the recovered administrator the platform super-admin pack. */
+    private final InitialPackAssignment initialPacks;
     /** Kafka topic names. */
     private final KafkaTopicsProperties topics;
 
@@ -58,13 +66,17 @@ public class AdminRecoveryCommand {
      * @param eventPublisher publisher of the break-glass audit event
      * @param notificationPublisher publisher of break-glass e-mail alerts
      * @param topicProperties Kafka topic properties
+     * @param scopeGuard serializes platform/organization primary-email claims
+     * @param packAssignment initial permission-pack assignment routine
      */
     public AdminRecoveryCommand(UserRepository repoDependency, PasswordEncoder passwordEncoder,
                                 @Value("${users.breakglass.secret-hash:}") String configuredSecretHash,
                                 TransactionTemplate transactionTemplate,
                                 AccountEventPublisher eventPublisher,
                                 NotificationEventPublisher notificationPublisher,
-                                KafkaTopicsProperties topicProperties) {
+                                KafkaTopicsProperties topicProperties,
+                                UserEmailScopeGuard scopeGuard,
+                                InitialPackAssignment packAssignment) {
         this.repo = repoDependency;
         this.encoder = passwordEncoder;
         this.secretHash = configuredSecretHash;
@@ -72,6 +84,8 @@ public class AdminRecoveryCommand {
         this.events = eventPublisher;
         this.mails = notificationPublisher;
         this.topics = topicProperties;
+        this.emailScopeGuard = scopeGuard;
+        this.initialPacks = packAssignment;
     }
 
     // Subclasses overriding this operation must retain secret and password
@@ -97,10 +111,18 @@ public class AdminRecoveryCommand {
 
         String normalizedEmail = email.toLowerCase(Locale.ROOT);
         UUID id = tx.execute(s -> {
-            // DEC-T08: no exception for a break-glass admin either. It falls
-            // into the TERMS gate (scenario 2a) on its first login.
+            // DEC-T08: the recovered administrator accepts the global terms on first login.
             User admin = User.createAdmin(firstNames, lastNames, normalizedEmail, encoder.encode(password), null);
+            // A platform account has no guided tour: like AdminBootstrap, onboarding is resolved here, so
+            // accepting the terms is the only gate left. The ONBOARDING gate is checked before TERMS and
+            // the platform console has no onboarding screen to clear it.
+            admin.resolveOnboardingNotApplicable();
+            emailScopeGuard.assertAvailable(null, normalizedEmail, admin.getId());
             repo.saveAndFlush(admin);
+            // Authorization is pack-based, not role-based: without the pack the recovered ADMIN has no
+            // platform permission. The pack must already be seeded (the seeder is off in break-glass mode);
+            // if it is not, the whole recovery rolls back instead of leaving a powerless account.
+            initialPacks.give(admin.getId(), FactoryPack.PLATFORM_SUPER_ADMIN);
 
             events.publish(topics.identityAuditEvents(), admin.getId().toString(), "ADMIN_BREAKGLASS_RECOVERY", 1,
                     "user", admin.getId(),

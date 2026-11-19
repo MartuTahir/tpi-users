@@ -6,6 +6,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.repository.NoRepositoryBean;
 import org.springframework.data.repository.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -30,6 +31,14 @@ public interface AuditRecordRepository<T extends AuditRecord>
     Optional<T> findById(Long version);
 
     /**
+     * Finds several snapshots by their history versions.
+     *
+     * @param versions the history versions
+     * @return the snapshots that exist, in no particular order
+     */
+    List<T> findByVersionIn(Collection<Long> versions);
+
+    /**
      * Lists a page of snapshots.
      *
      * @param pageable the page request
@@ -44,6 +53,23 @@ public interface AuditRecordRepository<T extends AuditRecord>
      * @return the snapshots in the order they were taken
      */
     List<T> findByEntityIdOrderByVersionAsc(UUID entityId);
+
+    /**
+     * Finds the snapshot an entity had right before the given one.
+     *
+     * @param entityId the id of the audited entity
+     * @param version the history version to look before
+     * @return the closest older snapshot, empty when there is none
+     */
+    Optional<T> findFirstByEntityIdAndVersionLessThanOrderByVersionDesc(UUID entityId, Long version);
+
+    /**
+     * Finds the newest snapshot of an entity.
+     *
+     * @param entityId the id of the audited entity
+     * @return the newest snapshot, empty when the entity was never updated
+     */
+    Optional<T> findFirstByEntityIdOrderByVersionDesc(UUID entityId);
 
     /**
      * Counts the snapshots in the table.

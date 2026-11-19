@@ -15,6 +15,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.providers.GitProviderClientRegis
 import ar.edu.utn.frc.tup.p4.usersservice.users.providers.GitProviderIdentity;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.GitProviderLinkRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,8 +45,8 @@ public class GitProviderLinkService {
     private final UserRepository users;
     /** Whether some provider can actually produce a link; fixed by the configuration. */
     private final boolean providerAvailable;
-    /** The ADMIN's switch, read on every call so a change needs no restart. */
-    private final PlatformSettingsService settings;
+    /** Organization-specific onboarding policy. */
+    private final OrganizationRepository organizations;
     /** DEC-54 rule: a STUDENT's GitHub e-mail must match the account e-mail. */
     private final GitLinkEmailPolicy emailPolicy;
     /** Writes domain events to the transactional outbox. */
@@ -60,21 +63,22 @@ public class GitProviderLinkService {
      * @param accountEventPublisher writes domain events to the outbox
      * @param kafkaTopicsProperties Kafka topic names
      * @param linkProperties git-link policy, including the DEC-54 e-mail match
-     * @param platformSettings the ADMIN-controlled git-link requirement
+     * @param organizationRepository organization-specific onboarding settings
      */
+    @Autowired
     public GitProviderLinkService(GitProviderLinkRepository linkRepository,
                                   UserRepository userRepository,
                                   GitProviderClientRegistry registry,
                                   AccountEventPublisher accountEventPublisher,
                                   KafkaTopicsProperties kafkaTopicsProperties,
                                   GitProviderLinkProperties linkProperties,
-                                  PlatformSettingsService platformSettings) {
+                                  OrganizationRepository organizationRepository) {
         this.links = linkRepository;
         this.users = userRepository;
         this.events = accountEventPublisher;
         this.topics = kafkaTopicsProperties;
         this.emailPolicy = new GitLinkEmailPolicy(linkProperties.requireEmailMatch());
-        this.settings = platformSettings;
+        this.organizations = organizationRepository;
         // DEC-BB-12: a link is required only while some provider can actually
         // produce one. The adapters register under the same enabled + client-id
         // condition the old constructor flags evaluated, so the registry is the
@@ -84,14 +88,16 @@ public class GitProviderLinkService {
                 || registry.supports(GitProvider.GITLAB);
     }
 
-    /**
-     * Whether onboarding currently needs an active provider link: the ADMIN's
-     * switch is on AND some provider can produce one (DEC-BB-12).
-     *
-     * @return true when a student cannot finish onboarding without a link
+    /** Returns the policy of the user's organization; platform accounts have no organization gate.
+     * @param organizationId account organization
+     * @return whether a provider link is required
      */
-    public boolean isLinkRequired() {
-        return providerAvailable && settings.gitLinkRequired();
+    public boolean isLinkRequired(UUID organizationId) {
+        if (!providerAvailable || organizationId == null) {
+            return false;
+        }
+        return organizations.findById(organizationId).map(Organization::isGitLinkRequired)
+                .orElseThrow(ApiException::routeNotFound);
     }
 
     /**
@@ -128,7 +134,8 @@ public class GitProviderLinkService {
         if (links.findByUserIdAndProviderAndDeletedAtIsNull(userId, provider).isPresent()) {
             throw ApiException.providerAlreadyLinked(provider);
         }
-        if (links.findByProviderAndExternalUserIdAndDeletedAtIsNull(provider, identity.externalUserId())
+        if (links.findByOrganizationIdAndProviderAndExternalUserIdAndDeletedAtIsNull(
+                user.getOrganizationId(), provider, identity.externalUserId())
                 .isPresent()) {
             // Before the e-mail check: when the provider account already
             // belongs to someone else, "fix your GitHub e-mail" would mislead.
@@ -137,8 +144,9 @@ public class GitProviderLinkService {
         emailPolicy.assertMatches(user, provider, identity);
 
         try {
-            links.saveAndFlush(GitProviderLink.create(
-                    userId, provider, identity.externalUserId(), identity.username(), identity.authorEmail()));
+            links.saveAndFlush(GitProviderLink.createForOrganization(
+                    user.getOrganizationId(), userId, provider, identity.externalUserId(),
+                    identity.username(), identity.authorEmail()));
         } catch (DataIntegrityViolationException e) {
             // A concurrent callback slipped in between the checks above and
             // this insert. The UNIQUE keys caught it, but the generic handler
@@ -155,11 +163,11 @@ public class GitProviderLinkService {
     }
 
     /**
-     * Soft-deletes an active provider link so the provider can be linked again.
-     *
-     * @param userId owner of the provider link
-     * @param provider provider to unlink
-     */
+ * Soft-deletes an active provider link so the provider can be linked again.
+ *
+ * @param userId owner of the provider link
+ * @param provider provider to unlink
+ */
     @Transactional
     public void unlink(UUID userId, GitProvider provider) {
         User user = requireActiveUser(userId);
@@ -176,11 +184,11 @@ public class GitProviderLinkService {
     }
 
     /**
-     * Releases every active link in the account-deactivation transaction (DEC-GL-17).
-     * This accepts other live states and does not reopen onboarding.
-     *
-     * @param userId account whose active links are released
-     */
+ * Releases every active link in the account-deactivation transaction (DEC-GL-17).
+ * This accepts other live states and does not reopen onboarding.
+ *
+ * @param userId account whose active links are released
+ */
     @Transactional
     public void unlinkAllActive(UUID userId) {
         User user = users.findByIdAndDeletedAtIsNull(userId)
@@ -203,13 +211,13 @@ public class GitProviderLinkService {
     }
 
     /**
-     * Returns the active provider links owned by an active user.
-     * Subclasses overriding this query must preserve the active-account check and
-     * exclude soft-deleted links.
-     *
-     * @param userId owner of the requested provider links
-     * @return active provider-link views
-     */
+ * Returns the active provider links owned by an active user.
+ * Subclasses overriding this query must preserve the active-account check and
+ * exclude soft-deleted links.
+ *
+ * @param userId owner of the requested provider links
+ * @return active provider-link views
+ */
     @Transactional(readOnly = true)
     public List<GitProviderLinkView> listActive(UUID userId) {
         requireActiveUser(userId);
@@ -219,11 +227,21 @@ public class GitProviderLinkService {
     }
 
     /**
-     * Returns only the active GitHub author identity for an active account.
-     *
-     * @param userId owner of the requested GitHub author identity
-     * @return author projection; fields are null when no active GitHub link exists
-     */
+     * Returns the organization claim that belongs in a provider OAuth state.
+     * @param userId the account identifier.
+     * @return the account's organization identifier.
+ */
+    @Transactional(readOnly = true)
+    public UUID organizationId(UUID userId) {
+        return requireActiveUser(userId).getOrganizationId();
+    }
+
+    /**
+ * Returns only the active GitHub author identity for an active account.
+ *
+ * @param userId owner of the requested GitHub author identity
+ * @return author projection; fields are null when no active GitHub link exists
+ */
     @Transactional(readOnly = true)
     public GitAuthorResponse gitAuthor(UUID userId) {
         requireActiveUser(userId);
@@ -243,7 +261,7 @@ public class GitProviderLinkService {
      * @param user account whose onboarding state may be closed
      */
     void closeOnboardingIfReady(User user) {
-        closeOnboardingIfReady(user, this::isLinkRequired);
+        closeOnboardingIfReady(user, () -> isLinkRequired(user.getOrganizationId()));
     }
 
     /**
@@ -269,12 +287,12 @@ public class GitProviderLinkService {
     }
 
     /**
-     * Distinguishes the two DEC-GL-06 conflicts detected by a unique-index race.
-     *
-     * @param e persistence exception raised by the conflicting insert
-     * @param provider provider whose link raced
-     * @return API exception identifying the violated provider-link constraint
-     */
+ * Distinguishes the two DEC-GL-06 conflicts detected by a unique-index race.
+ *
+ * @param e persistence exception raised by the conflicting insert
+ * @param provider provider whose link raced
+ * @return API exception identifying the violated provider-link constraint
+ */
     private ApiException duplicateLink(DataIntegrityViolationException e, GitProvider provider) {
         String cause = e.getMostSpecificCause().getMessage();
         return cause != null && cause.contains(PROVIDER_ACCOUNT_INDEX)

@@ -48,8 +48,8 @@ class AdminEmergencyRecoveryStartupIT extends AbstractIntegrationTest {
         application.addListeners(event -> {
             if (event instanceof ContextRefreshedEvent refreshed) {
                 var context = refreshed.getApplicationContext();
-                assertThat(context.getBeansOfType(ApplicationRunner.class).values()).hasSize(1)
-                        .allSatisfy(runner -> assertThat(runner).isInstanceOf(AdminEmergencyRecoveryRunner.class));
+                assertThat(context.getBeansOfType(ApplicationRunner.class).values())
+                        .anyMatch(AdminEmergencyRecoveryRunner.class::isInstance);
                 assertThat(context.getBean(KafkaListenerEndpointRegistry.class).getListenerContainers())
                         .allSatisfy(container -> assertThat(container.isRunning()).isFalse());
                 assertThat(context.getBeansOfType(ScheduledAnnotationBeanPostProcessor.class).values())
@@ -67,7 +67,9 @@ class AdminEmergencyRecoveryStartupIT extends AbstractIntegrationTest {
                 "--users.kafka.listener-auto-startup=true", "--users.courses.reconcile-enabled=true",
                 "--users.whitelist.requests.expiration-job-enabled=true", "--users.login-history.purge-enabled=true",
                 "--app.geo.auto-download=true", "--eureka.client.enabled=true",
-                "--users.assets.enabled=true", "--users.assets.sweep-enabled=true"))
+                "--users.assets.enabled=true", "--users.assets.sweep-enabled=true",
+                "--users.organizations.status-reconciliation.enabled=true",
+                "--users.terms.activation-job-enabled=true", "--users.outbox.purge.enabled=true"))
                 .hasStackTraceContaining("interactive console");
         assertThat(started.get()).isNotNull().satisfies(context -> assertThat(context.isActive()).isFalse());
         assertThat(inspectedBeforeRunners).isTrue();

@@ -11,7 +11,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.SecondaryEmailDomainPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.SecondaryEmailRequestResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.SecondaryEmailRequestResult;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -51,13 +53,15 @@ public class SecondaryEmailService {
 
     /** Accounts. */
     private final UserRepository users;
+    /** Public organization slugs used by links sent from account flows. */
+    private final OrganizationRepository organizations;
     /** Short-lived codes, intents and links. */
     private final EphemeralTokenService tokens;
     /** Outbox mail publisher. */
     private final NotificationEventPublisher mails;
     /** Outbox writer for the Google link events. */
     private final GoogleAccountEvents accountEvents;
-    /** Rejects institutional addresses. */
+    /** Rejects a missing address (and, for the backup, the account's main address). */
     private final SecondaryEmailDomainPolicy policy;
     /** Activation-sized quota. */
     private final RateLimitProperties rate;
@@ -70,22 +74,25 @@ public class SecondaryEmailService {
 
     /**
      * @param userRepository accounts
+     * @param organizationRepository public organization slugs
      * @param tokenService short-lived codes, intents and links
      * @param mailPublisher outbox mail publisher
      * @param googleEvents outbox writer for the Google link events
-     * @param domainPolicy rejects institutional addresses
+     * @param domainPolicy rejects a missing address or the account's main address
      * @param rateLimits activation-sized quota
      * @param otpProperties code lifetime
      * @param objectMapper reads and writes the pending intent
      * @param publicFrontendUrl public URL used to build the proof link
      */
-    public SecondaryEmailService(UserRepository userRepository, EphemeralTokenService tokenService,
+    public SecondaryEmailService(UserRepository userRepository, OrganizationRepository organizationRepository,
+                                 EphemeralTokenService tokenService,
                                  NotificationEventPublisher mailPublisher, GoogleAccountEvents googleEvents,
                                  SecondaryEmailDomainPolicy domainPolicy,
                                  RateLimitProperties rateLimits, OtpProperties otpProperties,
                                  ObjectMapper objectMapper,
                                  @Value("${users.front-url:https://app.tpi.utn.frc}") String publicFrontendUrl) {
         this.users = userRepository;
+        this.organizations = organizationRepository;
         this.tokens = tokenService;
         this.mails = mailPublisher;
         this.accountEvents = googleEvents;
@@ -124,7 +131,7 @@ public class SecondaryEmailService {
         String email = normalize(rawEmail);
         User user = load(userId);
         policy.reject(email, user.getEmail());
-        if (users.takenBySomeoneElse(email, userId)) {
+        if (users.takenBySomeoneElse(user.getOrganizationId(), email, userId)) {
             throw ApiException.secondaryEmailTaken();
         }
         boolean unlinks = unlinksGoogle(user, email);
@@ -171,7 +178,7 @@ public class SecondaryEmailService {
         }
         User user = load(userId);
         policy.reject(email, user.getEmail());
-        if (users.takenBySomeoneElse(email, userId)) {
+        if (users.takenBySomeoneElse(user.getOrganizationId(), email, userId)) {
             throw ApiException.secondaryEmailTaken();
         }
         boolean unlinks = unlinksGoogle(user, email);
@@ -188,7 +195,7 @@ public class SecondaryEmailService {
                 user.unlinkGoogle();
             }
             user.replaceSecondaryEmail(email);
-            if (user.isGoogleLinked()) {
+            if (user.isGoogleLinked() && email.equals(user.getGoogleEmail())) {
                 user.markSecondaryEmailVerified();
             }
             users.saveAndFlush(user);
@@ -311,7 +318,7 @@ public class SecondaryEmailService {
 
     // Whether saving the address would unlink the Google account.
     private static boolean unlinksGoogle(User user, String email) {
-        return user.isGoogleLinked() && !email.equals(user.getGoogleEmail());
+        return user.isGoogleLinked() && !user.isGoogleOnMainEmail() && !email.equals(user.getGoogleEmail());
     }
 
     private void issueVerification(User user, String email) {
@@ -328,7 +335,16 @@ public class SecondaryEmailService {
         OnRollback.run(() -> restoreLink(user.getId(), digest, previous));
         mails.send(EmailType.SECONDARY_EMAIL_VERIFICATION, user.getId(), email, Map.of(
                 "firstNames", user.getFirstNames(),
-                "enlace", frontendUrl + "/secondary-email?token=" + token));
+                "enlace", entryUrl(user) + "/secondary-email?token=" + token));
+    }
+
+    private String entryUrl(User user) {
+        if (user.getOrganizationId() == null) {
+            return frontendUrl + "/platform";
+        }
+        Organization organization = organizations.findById(user.getOrganizationId())
+                .orElseThrow(() -> new IllegalStateException("Organization is missing for an account."));
+        return frontendUrl + "/o/" + organization.getSlug();
     }
 
     private void restoreLink(UUID userId, String digest, String previous) {

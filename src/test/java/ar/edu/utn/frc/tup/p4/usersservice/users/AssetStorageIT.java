@@ -33,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** End-to-end asset upload/confirm/read checks against a real Garage instance. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class AssetStorageIT extends AbstractIntegrationTest {
+    private static final java.util.UUID TUP_ID = java.util.UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     private static final String BUCKET = "users-assets";
     private static final GarageFixture GARAGE = GarageFixture.start(BUCKET);
@@ -203,6 +204,7 @@ class AssetStorageIT extends AbstractIntegrationTest {
             HttpResponse<String> serviceListing = http.send(HttpRequest.newBuilder(
                             URI.create("http://localhost:" + port + path))
                     .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                    .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                     .header(IdentityHeaders.SERVICE_ID, "roadmap-service")
                     .header(IdentityHeaders.SERVICE_SCOPES, "MS,users.assets.write")
                     .GET().build(), HttpResponse.BodyHandlers.ofString());
@@ -238,6 +240,7 @@ class AssetStorageIT extends AbstractIntegrationTest {
         return http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .header("Content-Type", "application/json")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.SERVICE_ID, serviceId)
                 .header(IdentityHeaders.SERVICE_SCOPES, "MS,users.assets.write")
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());

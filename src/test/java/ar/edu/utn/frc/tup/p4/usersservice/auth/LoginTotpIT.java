@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.config.CookieProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecretCipher;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.TotpGenerator;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.support.MutableClock;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
@@ -43,6 +44,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The login over real HTTP for a user who answers with an authenticator app:
@@ -119,14 +121,14 @@ class LoginTotpIT extends AbstractIntegrationTest {
     }
 
     private JsonNode login(User user) throws Exception {
-        HttpResponse<String> response = post("/api/users/public/auth/login",
+        HttpResponse<String> response = post("/api/users/public/platform/login",
                 "{\"email\":\"" + user.getEmail() + "\",\"password\":\"" + PASSWORD + "\"}");
         assertThat(response.statusCode()).isEqualTo(200);
         return JSON.readTree(response.body());
     }
 
     private HttpResponse<String> verify(String challengeId, String code) throws Exception {
-        return post("/api/users/public/auth/2fa/verify",
+        return post("/api/users/public/platform/2fa/verify",
                 "{\"challenge_id\":\"" + challengeId + "\",\"code\":\"" + code + "\"}");
     }
 
@@ -219,8 +221,8 @@ class LoginTotpIT extends AbstractIntegrationTest {
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(JSON.readTree(response.body()).fieldNames()).toIterable().containsExactlyInAnyOrder("expires_in", "trusted_device");
         assertThat(response.headers().allValues("Set-Cookie")).hasSize(3)
-                .anyMatch(cookie -> cookie.startsWith("fu_at=") && cookie.contains("Path=/;"))
-                .anyMatch(cookie -> cookie.startsWith("fu_rt=") && cookie.contains("Path=/api/users/;"))
+                .anyMatch(cookie -> cookie.startsWith("fu_pat=") && cookie.contains("Path=/;"))
+                .anyMatch(cookie -> cookie.startsWith("fu_prt=") && cookie.contains("Path=/api/users/;"))
                 .allSatisfy(cookie -> {
                     assertThat(cookie).contains("HttpOnly", "SameSite=Strict", "Max-Age=");
                     assertThat(cookie.contains("Secure")).isEqualTo(cookieProperties.secure());
@@ -264,9 +266,9 @@ class LoginTotpIT extends AbstractIntegrationTest {
         User user = userWithTotp().user();
         String challenge = login(user).get("challenge_id").asText();
 
-        HttpResponse<String> forApp = post("/api/users/public/auth/2fa/alternate",
+        HttpResponse<String> forApp = post("/api/users/public/platform/2fa/alternate",
                 "{\"challenge_id\":\"" + challenge + "\",\"channel\":\"INSTITUTIONAL\"}");
-        HttpResponse<String> unknown = post("/api/users/public/auth/2fa/alternate",
+        HttpResponse<String> unknown = post("/api/users/public/platform/2fa/alternate",
                 "{\"challenge_id\":\"" + UUID.randomUUID() + "\",\"channel\":\"INSTITUTIONAL\"}");
 
         assertThat(forApp.statusCode()).isEqualTo(unknown.statusCode()).isEqualTo(400);
@@ -319,5 +321,63 @@ class LoginTotpIT extends AbstractIntegrationTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void turningTheSecondFactorOnIsReportedOnTheAuditTopicWithoutSecrets() {
+        User user = newUser();
+        totp.setup(user.getId(), PASSWORD);
+        // A secret that no code has proven is not a second factor yet.
+        assertThat(countOutboxEvents(user.getId(), "TOTP_ENABLED", AUDIT_TOPIC)).isZero();
+
+        List<String> codes = totp.confirm(user.getId(), codeNow(user.getId()));
+
+        assertThat(countOutboxEvents(user.getId(), "TOTP_ENABLED", AUDIT_TOPIC)).isEqualTo(1);
+        assertThat(countOutboxEvents(user.getId(), "TOTP_ENABLED", USERS_TOPIC)).isZero();
+        var event = findOutboxEvent(user.getId(), "TOTP_ENABLED", AUDIT_TOPIC);
+        JsonNode payload = outboxPayload(event);
+        assertThat(payload.get("user_id").asText()).isEqualTo(user.getId().toString());
+        assertThat(Instant.parse(payload.get("occurred_at").asText())).isEqualTo(clock.instant());
+        // Exact field set: neither the secret nor a recovery code can ride along.
+        assertThat(payload.fieldNames()).toIterable().containsExactlyInAnyOrder("user_id", "occurred_at");
+        assertThat(outboxEnvelope(event).toString()).doesNotContain(codes);
+    }
+
+    @Test
+    void turningTheSecondFactorOffIsReportedOnTheAuditTopic() {
+        Enrolled enrolled = userWithTotp();
+        UUID id = enrolled.user().getId();
+
+        totp.disable(id, PASSWORD, codeNow(id));
+
+        assertThat(countOutboxEvents(id, "TOTP_DISABLED", AUDIT_TOPIC)).isEqualTo(1);
+        JsonNode payload = outboxPayload(findOutboxEvent(id, "TOTP_DISABLED", AUDIT_TOPIC));
+        assertThat(payload.get("user_id").asText()).isEqualTo(id.toString());
+        assertThat(payload.fieldNames()).toIterable().containsExactlyInAnyOrder("user_id", "occurred_at");
+    }
+
+    @Test
+    void replacingTheRecoveryCodesIsReportedAndNeitherTheOldNorTheNewOnesAreInIt() {
+        Enrolled enrolled = userWithTotp();
+        UUID id = enrolled.user().getId();
+
+        List<String> fresh = totp.regenerateRecoveryCodes(id, codeNow(id));
+
+        assertThat(countOutboxEvents(id, "TOTP_RECOVERY_CODES_REGENERATED", AUDIT_TOPIC)).isEqualTo(1);
+        var event = findOutboxEvent(id, "TOTP_RECOVERY_CODES_REGENERATED", AUDIT_TOPIC);
+        assertThat(outboxPayload(event).fieldNames()).toIterable()
+                .containsExactlyInAnyOrder("user_id", "occurred_at");
+        assertThat(outboxEnvelope(event).toString())
+                .doesNotContain(fresh).doesNotContain(enrolled.recoveryCodes());
+    }
+
+    @Test
+    void aRejectedConfirmReportsNothing() {
+        User user = newUser();
+        totp.setup(user.getId(), PASSWORD);
+
+        assertThatThrownBy(() -> totp.confirm(user.getId(), "000000")).isInstanceOf(ApiException.class);
+
+        assertThat(countOutboxEvents(user.getId(), "TOTP_ENABLED")).isZero();
     }
 }

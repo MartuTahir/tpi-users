@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.InvitationContractProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.InvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.CohortInvitationsRequestedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.CohortInvitationsRequestedPayload.InvitationEntryPayload;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.KafkaEnvelope;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.KafkaEventMapper;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationBatchService;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -12,6 +13,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.common.header.Header;
 import org.springframework.stereotype.Component;
 
 import java.util.UUID;
@@ -27,7 +30,7 @@ import java.util.UUID;
  * consumers of each other's records, and each group must own the poison
  * decision for its own contract so a record never lands twice in the DLT.
  */
-@SuppressWarnings("PMD.CommentSize") // The group rationale needs the lines.
+@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"}) // Contract validation and DLT routing share this consumer boundary.
 @Component
 public class CohortInvitationListener {
 
@@ -36,21 +39,6 @@ public class CohortInvitationListener {
 
     /** Consumer group of the invitation listener, apart from course validation. */
     private static final String GROUP_ID = "users-service-invitations";
-
-    /** Envelope field holding the event id. */
-    private static final String EVENT_ID = "event_id";
-
-    /** Envelope field holding the event type. */
-    private static final String EVENT_TYPE = "event_type";
-
-    /** Envelope field holding the contract version. */
-    private static final String EVENT_VERSION = "event_version";
-
-    /** Envelope field holding the producer name. */
-    private static final String PRODUCER = "producer";
-
-    /** Envelope field holding the payload object. */
-    private static final String PAYLOAD = "payload";
 
     /** Deserializes the raw Kafka record. */
     private final ObjectMapper mapper;
@@ -87,34 +75,69 @@ public class CohortInvitationListener {
      * event type is poison and is not retried; a repeated eventId is a no-op
      * inside the batch service.
      *
-     * @param message the raw Kafka record value, a JSON-encoded envelope
+     * @param record the Kafka record value and trusted message headers
      */
     @KafkaListener(topics = "${users.kafka.topics.courses-events}", groupId = GROUP_ID)
+    public void consumeRecord(ConsumerRecord<String, String> record) {
+        try (ar.edu.utn.frc.tup.p4.usersservice.shared.events.MDCTraceContext.Scope ignored =
+                     ar.edu.utn.frc.tup.p4.usersservice.shared.events.MDCTraceContext.open(
+                             header(record, "traceparent"), header(record, "X-Request-Id"))) {
+            JsonNode root = readRoot(record.value());
+            UUID envelopeOrganizationId = root == null
+                    ? null : KafkaEnvelope.uuid(KafkaEnvelope.text(root.get("organization_id")));
+            consume(record.value(), envelopeOrganizationId);
+        }
+    }
+
+    private static String header(ConsumerRecord<String, String> record, String name) {
+        Header header = record.headers().lastHeader(name);
+        return header == null ? null : new String(header.value(), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** Direct entry used by contract tests that do not construct Kafka headers.
+     * @param message raw serialized event
+     */
     public void consume(String message) {
+        consume(message, null);
+    }
+
+    private void consume(String message, UUID envelopeOrganizationId) {
         JsonNode root = readRoot(message);
         if (root == null) {
             return;
         }
-        if (!contract.eventType().equals(text(root.get(EVENT_TYPE)))) {
+        if (!contract.eventType().equals(KafkaEnvelope.text(root.get(KafkaEnvelope.EVENT_TYPE)))) {
             LOG.info("KAFKA_EVENT_UNKNOWN eventId={} eventType={}",
-                    text(root.get(EVENT_ID)), text(root.get(EVENT_TYPE)));
+                    KafkaEnvelope.text(root.get(KafkaEnvelope.EVENT_ID)),
+                    KafkaEnvelope.text(root.get(KafkaEnvelope.EVENT_TYPE)));
             return;
         }
-        if (!isConfiguredVersion(root)) {
+        if (!KafkaEnvelope.isVersion(root, contract.eventVersion())) {
             LOG.warn("KAFKA_EVENT_VERSION_UNSUPPORTED eventId={} eventType={} eventVersion={}",
-                    text(root.get(EVENT_ID)), text(root.get(EVENT_TYPE)),
-                    root.path(EVENT_VERSION).asText(null));
+                    KafkaEnvelope.text(root.get(KafkaEnvelope.EVENT_ID)),
+                    KafkaEnvelope.text(root.get(KafkaEnvelope.EVENT_TYPE)),
+                    root.path(KafkaEnvelope.EVENT_VERSION).asText(null));
             return;
         }
-        if (!contract.producer().equals(text(root.get(PRODUCER)))) {
+        if (!contract.producer().equals(KafkaEnvelope.text(root.get(KafkaEnvelope.PRODUCER)))) {
             LOG.error("KAFKA_EVENT_PRODUCER_INVALID eventId={} eventType={} producer={}",
-                    text(root.get(EVENT_ID)), text(root.get(EVENT_TYPE)), text(root.get(PRODUCER)));
+                    KafkaEnvelope.text(root.get(KafkaEnvelope.EVENT_ID)),
+                    KafkaEnvelope.text(root.get(KafkaEnvelope.EVENT_TYPE)),
+                    KafkaEnvelope.text(root.get(KafkaEnvelope.PRODUCER)));
             throw new CourseEventPoisonException("Cohort invitation producer does not match the contract");
         }
 
         UUID eventId = readEventId(root);
-        CohortInvitationsRequestedPayload batch = readPayload(root.get(PAYLOAD));
-        batches.handle(eventId, batch);
+        CohortInvitationsRequestedPayload batch = readPayload(root.get(KafkaEnvelope.PAYLOAD));
+        JsonNode organization = root.get("organization_id");
+        if (organization != null && !organization.isNull() && envelopeOrganizationId == null) {
+            throw invalidPayload("envelope organization_id is invalid");
+        }
+        if (envelopeOrganizationId != null && batch.organizationId() != null
+                && !envelopeOrganizationId.equals(batch.organizationId())) {
+            throw invalidPayload("envelope and payload organization_id do not match");
+        }
+        batches.handle(eventId, envelopeOrganizationId, batch);
     }
 
     /**
@@ -141,9 +164,9 @@ public class CohortInvitationListener {
      * @return the event id
      */
     private UUID readEventId(JsonNode root) {
-        UUID eventId = parseUuid(text(root.get(EVENT_ID)));
+        UUID eventId = KafkaEnvelope.uuid(KafkaEnvelope.text(root.get(KafkaEnvelope.EVENT_ID)));
         if (eventId == null) {
-            LOG.error("KAFKA_EVENT_PAYLOAD_INVALID field={}", EVENT_ID);
+            LOG.error("KAFKA_EVENT_PAYLOAD_INVALID field={}", KafkaEnvelope.EVENT_ID);
             throw new CourseEventPoisonException("Cohort invitation eventId is missing or not a UUID");
         }
         return eventId;
@@ -171,7 +194,7 @@ public class CohortInvitationListener {
             // fixed category, the field and the exception class only. The
             // poison exception carries no cause either, so the value cannot
             // reach a framework log or the DLT stack trace through it.
-            LOG.error("KAFKA_EVENT_PAYLOAD_INVALID field={} cause={}", PAYLOAD,
+            LOG.error("KAFKA_EVENT_PAYLOAD_INVALID field={} cause={}", KafkaEnvelope.PAYLOAD,
                     exception.getClass().getSimpleName());
             throw new CourseEventPoisonException("Cohort invitation payload cannot be read");
         }
@@ -196,38 +219,8 @@ public class CohortInvitationListener {
         return batch;
     }
 
-    /**
-     * @param root parsed event
-     * @return whether {@code eventVersion} is the configured one
-     */
-    private boolean isConfiguredVersion(JsonNode root) {
-        JsonNode version = root.get(EVENT_VERSION);
-        return version != null
-                && version.isIntegralNumber()
-                && version.intValue() == contract.eventVersion();
-    }
-
     private static CourseEventPoisonException invalidPayload(String reason) {
         LOG.error("KAFKA_EVENT_PAYLOAD_INVALID reason={}", reason);
         return new CourseEventPoisonException("Cohort invitation " + reason);
-    }
-
-    private static UUID parseUuid(String value) {
-        try {
-            return value == null ? null : UUID.fromString(value);
-        } catch (IllegalArgumentException exception) {
-            return null;
-        }
-    }
-
-    /**
-     * @param node a JSON field
-     * @return its text, or null when the field is missing or not text
-     */
-    private static String text(JsonNode node) {
-        if (node == null || !node.isTextual()) {
-            return null;
-        }
-        return node.textValue();
     }
 }

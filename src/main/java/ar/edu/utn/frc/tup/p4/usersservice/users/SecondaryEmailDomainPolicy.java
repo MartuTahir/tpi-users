@@ -1,60 +1,39 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
-import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomainsProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import org.springframework.stereotype.Component;
 
 import java.util.Locale;
 
-/**
- * A backup address cannot be the account email, an institutional domain, or a
- * subdomain of one. The domain list comes from
- * {@link InstitutionalDomainsProvider}, so a Backoffice change applies without
- * a redeploy.
- */
+/** Validates backup and Google addresses; any domain is accepted. */
 @Component
+@SuppressWarnings("PMD.AtLeastOneConstructor")
 public class SecondaryEmailDomainPolicy {
 
-    /** The current institutional domains, from the provider. */
-    private final InstitutionalDomainsProvider domains;
-
     /**
-     * @param domainsProvider provider holding the current institutional domains
-     */
-    public SecondaryEmailDomainPolicy(InstitutionalDomainsProvider domainsProvider) {
-        this.domains = domainsProvider;
-    }
-
-    /**
-     * Rejects an address that cannot be stored as a backup.
+     * Rejects a backup address that is missing or equal to the account's main address.
      *
-     * @param email the normalized address being requested
-     * @param accountEmail the account's own address
+     * @param email backup address to validate
+     * @param accountEmail primary address of the same account
      */
     public void reject(String email, String accountEmail) {
-        if (email == null || email.equals(accountEmail) || institutional(domainOf(email))) {
+        if (email == null || email.isBlank()) {
             throw ApiException.institutionalEmail();
         }
+        if (accountEmail != null
+                && email.trim().toLowerCase(Locale.ROOT).equals(accountEmail.trim().toLowerCase(Locale.ROOT))) {
+            throw ApiException.sameAsMainEmail();
+        }
     }
 
-    private boolean institutional(String domain) {
-        if (domain == null) {
-            return true;
+    /**
+     * Rejects a social address that is missing. Any domain is accepted.
+     *
+     * @param email social address to validate
+     */
+    public void rejectForGoogle(String email) {
+        if (email == null || email.isBlank()) {
+            throw ApiException.institutionalEmail();
         }
-        for (String allowed : domains.domains()) {
-            if (domain.equals(allowed) || domain.endsWith("." + allowed)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static String domainOf(String email) {
-        int at = email.lastIndexOf('@');
-        if (at < 0 || at == email.length() - 1) {
-            return null;
-        }
-        String domain = email.substring(at + 1).trim().toLowerCase(Locale.ROOT);
-        return domain.isEmpty() ? null : domain;
     }
 }

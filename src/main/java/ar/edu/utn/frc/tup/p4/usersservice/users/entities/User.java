@@ -13,6 +13,9 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.Formula;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 import java.util.EnumSet;
@@ -27,6 +30,7 @@ import static ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus.ACTIV
 import static ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus.DEACTIVATED;
 import static ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus.PENDING_COURSE;
 import static ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus.PENDING_EMAIL;
+import static ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus.SUSPENDED;
 
 /**
  * Platform user account: identity, credentials and account lifecycle state.
@@ -42,12 +46,23 @@ public class User extends BaseSoftDeletableEntity {
     private static final Map<AccountStatus, Set<AccountStatus>> VALID_TRANSITIONS = Map.of(
             PENDING_EMAIL, EnumSet.of(ACTIVE, PENDING_COURSE, DEACTIVATED),
             PENDING_COURSE, EnumSet.of(ACTIVE, DEACTIVATED),
-            ACTIVE, EnumSet.of(DEACTIVATED),
+            ACTIVE, EnumSet.of(DEACTIVATED, SUSPENDED),
+            SUSPENDED, EnumSet.of(ACTIVE, DEACTIVATED),
             DEACTIVATED, EnumSet.noneOf(AccountStatus.class));
 
     /** GitHub's own username rules: 1-39 chars, alphanumeric or single hyphens, never leading/trailing/doubled. */
     private static final Pattern GITHUB_USERNAME =
             Pattern.compile("^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$");
+
+    /** Null only for a platform account. */
+    @Column(name = "organization_id", columnDefinition = "CHAR(36)")
+    @JdbcTypeCode(SqlTypes.CHAR)
+    private UUID organizationId;
+
+    /** Active-email index value, read-only and omitted from audit snapshots. */
+    @Formula("active_email")
+    @AuditExclude
+    private String activeEmail;
 
     /** Account holder's first names. */
     @Column(name = "first_names")
@@ -194,8 +209,27 @@ public class User extends BaseSoftDeletableEntity {
     @SuppressWarnings("PMD.NullAssignment")
     public static User create(String firstNames, String lastNames, String email,
                              String passwordHash, Role role, String termsVersion) {
+        return createForOrganization(null, firstNames, lastNames, email, passwordHash, role, termsVersion);
+    }
+
+    /**
+     * Creates an account in the supplied organization; null denotes the platform namespace.
+     * @param organizationId the organization identifier, or null for the platform namespace.
+     * @param firstNames the account holder's first names.
+     * @param lastNames the account holder's last names.
+     * @param email the account email address.
+     * @param passwordHash the encoded password to store.
+     * @param role role assigned to the new account.
+     * @param termsVersion the version of the accepted terms.
+     * @return the new user.
+ */
+    // A missing accepted version intentionally records no acceptance instant (DEC-T08).
+    @SuppressWarnings("PMD.NullAssignment")
+    public static User createForOrganization(UUID organizationId, String firstNames, String lastNames, String email,
+                                             String passwordHash, Role role, String termsVersion) {
         User u = new User();
         u.setId(UUID.randomUUID());
+        u.organizationId = organizationId;
         u.firstNames = firstNames;
         u.lastNames = lastNames;
         u.email = email.toLowerCase(Locale.ROOT);   // DEC-20 rule 4
@@ -214,17 +248,33 @@ public class User extends BaseSoftDeletableEntity {
     }
 
     /**
-     * Creates an ADMIN already in {@code ACTIVE}.
-     * @param firstNames the account holder's first names
-     * @param lastNames the account holder's last names
-     * @param email the account email
-     * @param passwordHash the BCrypt password hash
-     * @param termsVersion the accepted terms version
-     * @return the new admin user
-     */
+ * Creates an ADMIN already in {@code ACTIVE}.
+ * @param firstNames the account holder's first names
+ * @param lastNames the account holder's last names
+ * @param email the account email
+ * @param passwordHash the BCrypt password hash
+ * @param termsVersion the accepted terms version
+ * @return the new admin user
+ */
     public static User createAdmin(String firstNames, String lastNames, String email,
                                   String passwordHash, String termsVersion) {
-        User u = create(firstNames, lastNames, email, passwordHash, Role.ADMIN, termsVersion);
+        return createAdminForOrganization(null, firstNames, lastNames, email, passwordHash, termsVersion);
+    }
+
+    /**
+     * Creates an active administrator in the supplied organization.
+     * @param organizationId the organization identifier, or null for the platform namespace.
+     * @param firstNames the account holder's first names.
+     * @param lastNames the account holder's last names.
+     * @param email the account email address.
+     * @param passwordHash the encoded password to store.
+     * @param termsVersion the version of the accepted terms.
+     * @return the new admin user.
+ */
+    public static User createAdminForOrganization(UUID organizationId, String firstNames, String lastNames,
+                                                  String email, String passwordHash, String termsVersion) {
+        User u = createForOrganization(organizationId, firstNames, lastNames, email,
+                passwordHash, Role.ADMIN, termsVersion);
         u.accountStatus = ACTIVE;
         u.emailVerified = true;
         u.mustChangePassword = true;    // RF-USR-01
@@ -240,21 +290,21 @@ public class User extends BaseSoftDeletableEntity {
     }
 
     /**
-     * PENDING_EMAIL to ACTIVE (PROFESSOR/ADMIN) or PENDING_COURSE (STUDENT).
-     */
+ * PENDING_EMAIL to ACTIVE (PROFESSOR/ADMIN) or PENDING_COURSE (STUDENT).
+ */
     public void activate() {
         transitionTo(role == Role.STUDENT ? PENDING_COURSE : ACTIVE);
         this.emailVerified = true;
     }
 
     /**
-     * PENDING_COURSE to ACTIVE. No-op if already ACTIVE (DEC-13 idempotency).
-     * Only a verified STUDENT in PENDING_COURSE may pass, regardless of the
-     * caller (Kafka listener, CLI, test, or a future endpoint) - the
-     * transitions map alone would also let PENDING_EMAIL through.
-     *
-     * @return {@code true} if the account moved to ACTIVE, {@code false} if it already was
-     */
+ * PENDING_COURSE to ACTIVE. No-op if already ACTIVE (DEC-13 idempotency).
+ * Only a verified STUDENT in PENDING_COURSE may pass, regardless of the
+ * caller (Kafka listener, CLI, test, or a future endpoint) - the
+ * transitions map alone would also let PENDING_EMAIL through.
+ *
+ * @return {@code true} if the account moved to ACTIVE, {@code false} if it already was
+ */
     public boolean activateAfterCourseValidation() {
         if (this.accountStatus == ACTIVE) {
             return false;
@@ -267,27 +317,48 @@ public class User extends BaseSoftDeletableEntity {
     }
 
     /**
-     * Deactivates the account and soft-deletes the row.
-     * Subclasses that override must still run the DEACTIVATED transition.
-     */
+ * Deactivates the account and soft-deletes the row.
+ * Subclasses that override must still run the DEACTIVATED transition.
+ */
     public void deactivate() {
         transitionTo(DEACTIVATED);
         setDeletedAt(Instant.now());
     }
 
+    /** Temporarily suspends the account without soft-deleting it. */
+    public void suspend() {
+        transitionTo(SUSPENDED);
+    }
+
+    /** Reactivates an account previously suspended by platform administration. */
+    public void reactivate() {
+        transitionTo(ACTIVE);
+    }
+
     /**
-     * DEC-GL-11: marks the guided tour only. Does not clear first_login.
-     * Rejects {@code false}: onboarding closes only once the tour is done,
-     * for every caller, not just the HTTP DTO's {@code @AssertTrue}.
-     *
-     * @param tourOk whether the guided tour was completed
-     */
+ * DEC-GL-11: marks the guided tour only. Does not clear first_login.
+ * Rejects {@code false}: onboarding closes only once the tour is done,
+ * for every caller, not just the HTTP DTO's {@code @AssertTrue}.
+ *
+ * @param tourOk whether the guided tour was completed
+ */
     public void completeOnboarding(boolean tourOk) {
         if (!tourOk) {
             throw new InvalidUserDataException("Onboarding cannot close before the guided tour is completed.",
                     UsersErrorCode.USERS_ONBOARDING_TOUR_INCOMPLETE);
         }
         this.guidedTourCompleted = true;
+        setUpdatedAt(Instant.now());
+    }
+
+    /**
+ * Resolves onboarding for an account that has none: a platform account has no
+ * course terms, profile or guided tour, so it must not wait behind the
+ * onboarding gate once its mandatory password change is done.
+ */
+    public void resolveOnboardingNotApplicable() {
+        this.guidedTourCompleted = true;
+        this.firstLogin = false;
         setUpdatedAt(Instant.now());
     }
 
@@ -298,11 +369,11 @@ public class User extends BaseSoftDeletableEntity {
     }
 
     /**
-     * DEC-GL-11: mirror of the verified provider login. Validated here, not just
-     * in a request DTO, because the caller is a provider callback, not a form.
-     *
-     * @param username the GitHub username to mirror
-     */
+ * DEC-GL-11: mirror of the verified provider login. Validated here, not just
+ * in a request DTO, because the caller is a provider callback, not a form.
+ *
+ * @param username the GitHub username to mirror
+ */
     public void mirrorGithubUsername(String username) {
         if (!isValidGithubUsername(username)) {
             throw new InvalidUserDataException("Invalid GitHub username.", "github_username",
@@ -313,20 +384,20 @@ public class User extends BaseSoftDeletableEntity {
     }
 
     /**
-     * Checks a candidate against GitHub's own username rules, without mutating
-     * state. Shared by {@link #mirrorGithubUsername(String)} and callers that
-     * must fail before any write, such as {@code GitProviderLinkService}.
-     *
-     * @param username the candidate to check
-     * @return {@code true} when it matches GitHub's username rules
-     */
+ * Checks a candidate against GitHub's own username rules, without mutating
+ * state. Shared by {@link #mirrorGithubUsername(String)} and callers that
+ * must fail before any write, such as {@code GitProviderLinkService}.
+ *
+ * @param username the candidate to check
+ * @return {@code true} when it matches GitHub's username rules
+ */
     public static boolean isValidGithubUsername(String username) {
         return username != null && GITHUB_USERNAME.matcher(username).matches();
     }
 
     /**
-     * DEC-GL-13 / DEC-GL-15: unlink clears the mirror so GET /me stays honest.
-     */
+ * DEC-GL-13 / DEC-GL-15: unlink clears the mirror so GET /me stays honest.
+ */
     @SuppressWarnings("PMD.NullAssignment")
     public void clearGithubUsername() {
         // PMD NullAssignment: intentional - DEC-GL-13/15 unlink clears mirror.
@@ -335,10 +406,10 @@ public class User extends BaseSoftDeletableEntity {
     }
 
     /**
-     * Points the profile photo at a new storage object.
-     *
-     * @param key the object key of the uploaded avatar
-     */
+ * Points the profile photo at a new storage object.
+ *
+ * @param key the object key of the uploaded avatar
+ */
     public void changeAvatar(String key) {
         this.avatarRef = key;
         setUpdatedAt(Instant.now());
@@ -353,10 +424,10 @@ public class User extends BaseSoftDeletableEntity {
     }
 
     /**
-     * Points the profile banner at a new storage object.
-     *
-     * @param key the object key of the uploaded banner
-     */
+ * Points the profile banner at a new storage object.
+ *
+ * @param key the object key of the uploaded banner
+ */
     public void changeBanner(String key) {
         this.bannerRef = key;
         setUpdatedAt(Instant.now());
@@ -371,12 +442,12 @@ public class User extends BaseSoftDeletableEntity {
     }
 
     /**
-     * Replaces the password hash, clears the must-change flag and stamps the
-     * change. The single entry point for both a user change and a reset.
-     * Subclasses that override must clear {@code mustChangePassword}.
-     *
-     * @param newHash the new BCrypt password hash
-     */
+ * Replaces the password hash, clears the must-change flag and stamps the
+ * change. The single entry point for both a user change and a reset.
+ * Subclasses that override must clear {@code mustChangePassword}.
+ *
+ * @param newHash the new BCrypt password hash
+ */
     public void changePassword(String newHash) {
         Instant now = Instant.now();
         this.passwordHash = newHash;
@@ -386,10 +457,10 @@ public class User extends BaseSoftDeletableEntity {
     }
 
     /**
-     * Returns when the password was last changed.
-     *
-     * @return the instant, or {@code null} if it was never changed since sign-up
-     */
+ * Returns when the password was last changed.
+ *
+ * @return the instant, or {@code null} if it was never changed since sign-up
+ */
     public Instant getPasswordChangedAt() {
         return passwordChangedAt;
     }
@@ -440,108 +511,116 @@ public class User extends BaseSoftDeletableEntity {
     }
 
     /**
-     * Flags the account so the next login requires a password change.
-     */
+ * Flags the account so the next login requires a password change.
+ */
     public void requirePasswordChange() {
         this.mustChangePassword = true;
     }
 
     /**
-     * Changes the account role.
-     *
-     * @param newRole the role to assign
-     */
+ * Changes the account role.
+ *
+ * @param newRole the role to assign
+ */
     public void changeRole(Role newRole) {
         this.role = newRole;
         setUpdatedAt(Instant.now());
     }
 
     /**
-     * Test-only: builds a User in an arbitrary state, bypassing transitions.
-     *
-     * @param status the account status to force
-     */
+ * Test-only: builds a User in an arbitrary state, bypassing transitions.
+ *
+ * @param status the account status to force
+ */
     public void forceStatusForTest(AccountStatus status) {
         this.accountStatus = status;
     }
 
     /**
-     * Returns the account holder's first names.
-     *
-     * @return the first names
-     */
+ * Returns the account holder's first names.
+ *
+ * @return the first names
+ */
     public String getFirstNames() {
         return firstNames;
     }
 
     /**
-     * Returns the account holder's last names.
-     *
-     * @return the last names
-     */
+ * Returns the account holder's last names.
+ *
+ * @return the last names
+ */
     public String getLastNames() {
         return lastNames;
     }
 
     /**
-     * Returns the student/staff file number when set.
-     *
-     * @return the legajo, or {@code null}
-     */
+ * Returns the student/staff file number when set.
+ *
+ * @return the legajo, or {@code null}
+ */
     public String getLegajo() {
         return legajo;
     }
 
     /**
-     * Sets the student/staff file number.
-     *
-     * @param newLegajo the legajo to store
-     */
+ * Sets the student/staff file number.
+ *
+ * @param newLegajo the legajo to store
+ */
     public void setLegajo(String newLegajo) {
         this.legajo = newLegajo;
     }
 
     /**
-     * Returns the account email.
-     *
-     * @return the email in lowercase
-     */
+ * Returns the account email.
+ *
+ * @return the email in lowercase
+ */
     public String getEmail() {
         return email;
     }
 
     /**
-     * Returns the BCrypt password hash.
-     *
-     * @return the password hash
-     */
+ * Returns the owning organization, or null for a platform account.
+ * @return the owning organization identifier, or null for a platform account
+ */
+    public UUID getOrganizationId() {
+        return organizationId;
+    }
+
+    /**
+ * Returns the BCrypt password hash.
+ *
+ * @return the password hash
+ */
     public String getPasswordHash() {
         return passwordHash;
     }
 
     /**
-     * Returns the role granted to this account.
-     *
-     * @return the role
-     */
+ * Returns the role granted to this account.
+ *
+ * @return the role
+ */
     public Role getRole() {
         return role;
     }
 
     /**
-     * Returns the current account lifecycle status.
-     *
-     * @return the account status
-     */
+ * Returns the current account lifecycle status.
+ *
+ * @return the account status
+ */
     public AccountStatus getAccountStatus() {
         return accountStatus;
     }
 
     /**
-     * Whether the email address has been verified.
-     *
-     * @return {@code true} when verified
-     */
+ * Whether the email address has been verified.
+ *
+ * @return {@code true} when verified
+ */
     public boolean isEmailVerified() {
         return emailVerified;
     }
@@ -549,14 +628,15 @@ public class User extends BaseSoftDeletableEntity {
     /**
      * Replaces the backup address and clears its proof. The previous address
      * is released in the same write. While Google is linked the backup address
-     * is Google's own, so only that address (or none) may be stored.
+     * is Google's own, so only that address (or none) may be stored, unless
+     * Google is on the main e-mail: then the backup address is independent.
      *
      * @param address the new backup address, already normalized
      * @throws IllegalStateException when Google is linked to a different address
      */
     public void replaceSecondaryEmail(String address) {
         String normalized = address.toLowerCase(Locale.ROOT);
-        if (googleSub != null && !normalized.equals(googleEmail)) {
+        if (googleSub != null && !normalized.equals(googleEmail) && !isGoogleOnMainEmail()) {
             throw new IllegalStateException("The backup address is Google's while a Google account is linked");
         }
         this.secondaryEmail = normalized;
@@ -565,8 +645,8 @@ public class User extends BaseSoftDeletableEntity {
     }
 
     /**
-     * Marks the stored backup address as confirmed from that mailbox.
-     */
+ * Marks the stored backup address as confirmed from that mailbox.
+ */
     public void markSecondaryEmailVerified() {
         this.secondaryEmailVerified = true;
         setUpdatedAt(Instant.now());
@@ -581,19 +661,19 @@ public class User extends BaseSoftDeletableEntity {
     }
 
     /**
-     * Returns the backup address.
-     *
-     * @return the address, or {@code null} when none is stored
-     */
+ * Returns the backup address.
+ *
+ * @return the address, or {@code null} when none is stored
+ */
     public String getSecondaryEmail() {
         return secondaryEmail;
     }
 
     /**
-     * Whether the backup address was confirmed.
-     *
-     * @return {@code true} when it was confirmed
-     */
+ * Whether the backup address was confirmed.
+ *
+ * @return {@code true} when it was confirmed
+ */
     public boolean isSecondaryEmailVerified() {
         return secondaryEmailVerified;
     }
@@ -601,7 +681,8 @@ public class User extends BaseSoftDeletableEntity {
     /**
      * Links a Google account. The address Google reported becomes the verified
      * backup address in the same write, and any other backup address is
-     * released: Google already proved the mailbox.
+     * released: Google already proved the mailbox. When that address is the main
+     * e-mail it is not a backup, and the backup address is left as it is.
      *
      * @param subject Google's stable id for the account
      * @param address the address Google reported, already normalized
@@ -610,9 +691,21 @@ public class User extends BaseSoftDeletableEntity {
         String normalized = address.toLowerCase(Locale.ROOT);
         this.googleSub = subject;
         this.googleEmail = normalized;
-        this.secondaryEmail = normalized;
-        this.secondaryEmailVerified = true;
+        if (!normalized.equalsIgnoreCase(email)) {
+            this.secondaryEmail = normalized;
+            this.secondaryEmailVerified = true;
+        }
         setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * Whether the linked Google address is the account's main e-mail. Then Google
+     * is not the backup address and the backup address does not depend on it.
+     *
+     * @return {@code true} when Google is linked with the main e-mail
+     */
+    public boolean isGoogleOnMainEmail() {
+        return googleSub != null && googleEmail != null && googleEmail.equalsIgnoreCase(email);
     }
 
     /**
@@ -627,12 +720,12 @@ public class User extends BaseSoftDeletableEntity {
     }
 
     /**
-     * Follows a new address reported by the same Google account, moving the
-     * backup address with it. Both columns change in one write because the
-     * database checks that they match.
-     *
-     * @param address the new address Google reported, already normalized
-     */
+ * Follows a new address reported by the same Google account, moving the
+ * backup address with it. Both columns change in one write because the
+ * database checks that they match.
+ *
+ * @param address the new address Google reported, already normalized
+ */
     public void moveGoogleEmail(String address) {
         String normalized = address.toLowerCase(Locale.ROOT);
         this.googleEmail = normalized;
@@ -642,12 +735,12 @@ public class User extends BaseSoftDeletableEntity {
     }
 
     /**
-     * Follows a new address reported by the same Google account when there is
-     * no backup address to move with it.
-     *
-     * @param address the new address Google reported, already normalized
-     * @throws IllegalStateException when a backup address is stored
-     */
+ * Follows a new address reported by the same Google account when there is
+ * no backup address to move with it.
+ *
+ * @param address the new address Google reported, already normalized
+ * @throws IllegalStateException when a backup address is stored
+ */
     public void updateGoogleEmail(String address) {
         if (secondaryEmail != null) {
             throw new IllegalStateException("Use moveGoogleEmail when a backup address is stored");
@@ -657,100 +750,100 @@ public class User extends BaseSoftDeletableEntity {
     }
 
     /**
-     * Returns Google's stable id for the linked account.
-     *
-     * @return the {@code sub}, or {@code null} when no Google account is linked
-     */
+ * Returns Google's stable id for the linked account.
+ *
+ * @return the {@code sub}, or {@code null} when no Google account is linked
+ */
     public String getGoogleSub() {
         return googleSub;
     }
 
     /**
-     * Returns the address Google reported for the linked account.
-     *
-     * @return the address, or {@code null} when no Google account is linked
-     */
+ * Returns the address Google reported for the linked account.
+ *
+ * @return the address, or {@code null} when no Google account is linked
+ */
     public String getGoogleEmail() {
         return googleEmail;
     }
 
     /**
-     * Whether a Google account is linked.
-     *
-     * @return {@code true} when a Google account is linked
-     */
+ * Whether a Google account is linked.
+ *
+ * @return {@code true} when a Google account is linked
+ */
     public boolean isGoogleLinked() {
         return googleSub != null;
     }
 
     /**
-     * Whether the user must change the password on next login.
-     *
-     * @return {@code true} when a password change is required
-     */
+ * Whether the user must change the password on next login.
+ *
+ * @return {@code true} when a password change is required
+ */
     public boolean mustChangePassword() {
         return mustChangePassword;
     }
 
     /**
-     * Returns the mirrored GitHub username when linked.
-     *
-     * @return the username, or {@code null}
-     */
+ * Returns the mirrored GitHub username when linked.
+ *
+ * @return the username, or {@code null}
+ */
     public String getGithubUsername() {
         return githubUsername;
     }
 
     /**
-     * Returns the avatar reference when set.
-     *
-     * @return the avatar ref, or {@code null}
-     */
+ * Returns the avatar reference when set.
+ *
+ * @return the avatar ref, or {@code null}
+ */
     public String getAvatarRef() {
         return avatarRef;
     }
 
     /**
-     * Returns the banner reference when set.
-     *
-     * @return the banner ref, or {@code null}
-     */
+ * Returns the banner reference when set.
+ *
+ * @return the banner ref, or {@code null}
+ */
     public String getBannerRef() {
         return bannerRef;
     }
 
     /**
-     * Whether first-login onboarding is still pending.
-     *
-     * @return {@code true} while first login is pending
-     */
+ * Whether first-login onboarding is still pending.
+ *
+ * @return {@code true} while first login is pending
+ */
     public boolean isFirstLogin() {
         return firstLogin;
     }
 
     /**
-     * Whether the guided tour was completed.
-     *
-     * @return {@code true} when the tour is done
-     */
+ * Whether the guided tour was completed.
+ *
+ * @return {@code true} when the tour is done
+ */
     public boolean isGuidedTourCompleted() {
         return guidedTourCompleted;
     }
 
     /**
-     * Returns when the terms were accepted.
-     *
-     * @return the acceptance instant
-     */
+ * Returns when the terms were accepted.
+ *
+ * @return the acceptance instant
+ */
     public Instant getTermsAcceptedAt() {
         return termsAcceptedAt;
     }
 
     /**
-     * Returns the accepted terms version.
-     *
-     * @return the terms version string
-     */
+ * Returns the accepted terms version.
+ *
+ * @return the terms version string
+ */
     public String getAcceptedTermsVersion() {
         return acceptedTermsVersion;
     }

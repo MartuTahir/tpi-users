@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.config.PublicRefProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.config.TotpProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.MiniProfileByIdResponse;
@@ -19,6 +21,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -29,10 +32,14 @@ import static org.mockito.Mockito.when;
 /** Unit coverage for the deliberately minimal public profile mapping. */
 class MiniProfileServiceTest {
 
+    private static final UUID TUP_ORG = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     private final UserRepository users = mock(UserRepository.class);
     private final UserProfileDetailsRepository details = mock(UserProfileDetailsRepository.class);
     private final ProfileImageStorage images = mock(ProfileImageStorage.class);
-    private final MiniProfileService service = new MiniProfileService(users, details, images);
+    private final PublicRefCodec publicRefs = new PublicRefCodec(
+            new PublicRefProperties("AAECAwQFBgcICQoLDA0ODw=="), new TotpProperties(null, "UTN", 1));
+    private final MiniProfileService service = new MiniProfileService(users, details, images, publicRefs);
 
     @Test
     void maps_every_public_field_and_presigns_both_images() {
@@ -44,13 +51,15 @@ class MiniProfileServiceTest {
         user.changeBanner(banner);
         UserProfileDetails profile = UserProfileDetailsFixtures.complete(user.getId());
         when(users.findByIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(user));
+        when(users.findByOrganizationIdAndIdAndDeletedAtIsNull(user.getOrganizationId(), user.getId()))
+                .thenReturn(Optional.of(user));
         when(details.findByUserIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(profile));
         when(images.readUrl(avatar)).thenReturn("https://storage/avatar");
         when(images.readUrl(banner)).thenReturn("https://storage/banner");
 
         MiniProfileResponse result = service.find(user.getId());
 
-        assertThat(result).isEqualTo(new MiniProfileResponse(user.getId().toString(), "Ana", "Perez",
+        assertThat(result).isEqualTo(new MiniProfileResponse(user.getId().toString(), publicRefs.encode(user.getId()), "Ana", "Perez",
                 "ana-dev", "https://storage/avatar", "https://storage/banner",
                 "Backend and coffee", "AR", "Cordoba", "America/Argentina/Cordoba", "Techforb",
                 List.of("https://www.linkedin.com/in/anaperez", "https://github.com/anaperez")));
@@ -62,6 +71,8 @@ class MiniProfileServiceTest {
     void returns_null_optional_fields_when_the_account_has_no_profile_details_or_images() {
         User user = activeUser();
         when(users.findByIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(user));
+        when(users.findByOrganizationIdAndIdAndDeletedAtIsNull(user.getOrganizationId(), user.getId()))
+                .thenReturn(Optional.of(user));
         when(details.findByUserIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.empty());
 
         MiniProfileResponse result = service.find(user.getId());
@@ -84,6 +95,8 @@ class MiniProfileServiceTest {
         UserProfileDetails profile = UserProfileDetails.create(user.getId());
         profile.updateDetails(null, "Cordoba", null, null, null, null, List.of("https://example.org"));
         when(users.findByIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(user));
+        when(users.findByOrganizationIdAndIdAndDeletedAtIsNull(user.getOrganizationId(), user.getId()))
+                .thenReturn(Optional.of(user));
         when(details.findByUserIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(profile));
 
         MiniProfileResponse result = service.find(user.getId());
@@ -101,6 +114,8 @@ class MiniProfileServiceTest {
         user.changeAvatar("avatars/a.png");
         user.changeBanner("banners/b.png");
         when(users.findByIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(user));
+        when(users.findByOrganizationIdAndIdAndDeletedAtIsNull(user.getOrganizationId(), user.getId()))
+                .thenReturn(Optional.of(user));
         when(details.findByUserIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.empty());
 
         MiniProfileResponse result = service.find(user.getId());
@@ -138,11 +153,11 @@ class MiniProfileServiceTest {
         UUID missing = UUID.randomUUID();
         List<UUID> ids = List.of(pending.getId(), withAvatar.getId(), missing, withAvatar.getId(),
                 withoutAvatar.getId(), deleted);
-        when(users.findByIdInAndDeletedAtIsNull(anyCollection()))
+        when(users.findByOrganizationIdAndIdInAndDeletedAtIsNull(eq(TUP_ORG), anyCollection()))
                 .thenReturn(List.of(withAvatar, pending, withoutAvatar));
         when(images.readUrl(avatarRef)).thenReturn("https://storage/avatar");
 
-        List<MiniProfileByIdResponse> result = service.findAll(ids);
+        List<MiniProfileByIdResponse> result = service.findAll(ids, TUP_ORG);
 
         assertThat(result).containsExactly(
                 MiniProfileByIdResponse.notFound(pending.getId().toString()),
@@ -151,7 +166,7 @@ class MiniProfileServiceTest {
                 MiniProfileByIdResponse.notFound(missing.toString()),
                 MiniProfileByIdResponse.found(withoutAvatar.getId().toString(), "Ana", "Perez", null, null),
                 MiniProfileByIdResponse.notFound(deleted.toString()));
-        verify(users, times(1)).findByIdInAndDeletedAtIsNull(new LinkedHashSet<>(ids));
+        verify(users, times(1)).findByOrganizationIdAndIdInAndDeletedAtIsNull(TUP_ORG, new LinkedHashSet<>(ids));
         verify(images).readUrl(avatarRef);
         verify(images).readUrl(null);
     }

@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.AdminEmergencyCodeRe
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AdminEmergencyAudit.TransientRejection;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import org.springframework.stereotype.Service;
 
@@ -120,8 +121,24 @@ public final class AdminEmergencyRecoveryService {
      * @return the authenticated owner
      */
     public UUID consume(String challengeId, String code) {
-        UUID userId = challengeOwner(challengeId);
+        return consume(challengeId, code, null);
+    }
+
+    /** Consumes the emergency factor only in the namespace that issued the password challenge.
+     * @param challengeId existing password-authenticated challenge
+     * @param code supplied emergency factor
+     * @param organizationId organization scope, or null for platform accounts
+     * @return the authenticated owner
+     */
+    public UUID consume(String challengeId, String code, UUID organizationId) {
+        UUID userId = challengeOwner(challengeId, organizationId);
         requireAdministrator(userId);
+        // A suspended administrator holds a valid password challenge but may not sign in:
+        // name the suspension instead of letting the emergency lock below answer
+        // invalid-code and record a failure the person never made.
+        if (credentials.isSuspended(userId)) {
+            throw ApiException.forAccountStatus(AccountStatus.SUSPENDED);
+        }
         checkLoginBudget(userId);
         try {
             audit.commit(status -> {
@@ -130,12 +147,13 @@ public final class AdminEmergencyRecoveryService {
                 }
                 Instant now = clock.instant();
                 UUID reference = codes.consume(userId, material.digest(userId, code), now).orElseThrow(ApiException::invalidCode);
-                if (!ephemeral.consume(CHALLENGE_KEY + challengeId).filter(userId.toString()::equals).isPresent()) {
+                if (!ephemeral.consume(challengeKey(challengeId, organizationId))
+                        .filter(userId.toString()::equals).isPresent()) {
                     throw ApiException.invalidCode();
                 }
-                ephemeral.consume("desafio-canal:" + challengeId);
-                var recipients = credentials.emergencyAlertRecipients(userId);
-                audit.used(userId, reference, now, recipients);
+                ephemeral.consume(channelKey(challengeId, organizationId));
+                var recipients = credentials.emergencyAlertRecipients(userId, organizationId);
+                audit.used(userId, reference, now, organizationId, recipients);
                 return userId;
             });
         } catch (RuntimeException exception) {
@@ -149,12 +167,13 @@ public final class AdminEmergencyRecoveryService {
     /**
      * Resolves the password proof without attributing untrusted input to an account.
      * @param challengeId existing password challenge
+     * @param organizationId trusted organization scope, or null for platform accounts
      * @return its owner; absent proof is rejected without durable amplification
      */
-    private UUID challengeOwner(String challengeId) {
+    private UUID challengeOwner(String challengeId, UUID organizationId) {
         UUID userId;
         try {
-            userId = ephemeral.find(CHALLENGE_KEY + challengeId).map(UUID::fromString).orElse(null);
+            userId = ephemeral.find(challengeKey(challengeId, organizationId)).map(UUID::fromString).orElse(null);
         } catch (RuntimeException exception) {
             audit.observeRejection(TransientRejection.CHALLENGE_LOOKUP_FAILURE);
             throw exception;
@@ -164,6 +183,18 @@ public final class AdminEmergencyRecoveryService {
             throw ApiException.invalidCode();
         }
         return userId;
+    }
+
+    private static String challengeKey(String challengeId, UUID organizationId) {
+        return CHALLENGE_KEY + namespace(organizationId) + ":" + challengeId;
+    }
+
+    private static String channelKey(String challengeId, UUID organizationId) {
+        return "desafio-canal:" + namespace(organizationId) + ":" + challengeId;
+    }
+
+    private static String namespace(UUID organizationId) {
+        return organizationId == null ? "platform" : organizationId.toString();
     }
 
     /**

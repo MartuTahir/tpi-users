@@ -7,24 +7,39 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.RoleChangedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TourCompletedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.ActorPermissions;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions;
+import ar.edu.utn.frc.tup.p4.usersservice.users.InstitutionalEmailPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminContactResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.DismissCancelledTermsNoticeRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ProfileResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitAuthorResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserMeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsAcceptance;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Mascot;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.AdministratorGuard;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PermissionRuleException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -44,12 +59,16 @@ import java.util.function.Supplier;
 // Comments kept whole: the javadoc here carries either one @param per
 // component or the decision record behind the method, and trimming it to six
 // lines would drop exactly what stops the next edit from breaking it.
-@SuppressWarnings("PMD.CommentSize")
+@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"})
 @Service
 public class UserService {
 
     /** Outbox aggregate type of every event this service publishes about an account. */
     private static final String USER_AGGREGATE = "user";
+    /** Maximum number of accounts returned by one directory page. */
+    private static final int MAX_DIRECTORY_PAGE_SIZE = 100;
+    /** Maximum number of characters accepted in a directory search. */
+    private static final int MAX_DIRECTORY_SEARCH_TERM_LENGTH = 100;
 
     /** Width of every {@code terms_*_version} column on {@code users}, mirroring {@code version_code}. */
     private static final int MAX_VERSION_CODE_LENGTH = DismissCancelledTermsNoticeRequest.MAX_VERSION_CODE_LENGTH;
@@ -76,30 +95,61 @@ public class UserService {
     private final TermsAcceptanceRecorder termsLog;
     /** Clock used to stamp acceptance/revocation events, for testability. */
     private final Clock clock;
+    /** Opaque reference of an account, for public URLs. */
+    private final PublicRefCodec publicRefs;
+    /** Publishes the directory copy of an account. */
+    private final UserUpsertedPublisher userUpserted;
+
+    /** Effective permissions of the acting person. */
+    private final ActorPermissions permissions;
+
+    /** Serializes platform/organization primary-email claims. */
+    @Autowired
+    private UserEmailScopeGuard emailScopeGuard;
+
+    /** Resolves the public slug projected by /me. */
+    @Autowired
+    private OrganizationRepository organizationRepository;
+
+    /** Keeps an organization from losing its last administrator. */
+    @Autowired
+    private AdministratorGuard administrators;
+
+    /** Gives a new account the pack of its role. */
+    @Autowired
+    private InitialPackAssignment initialPacks;
+
+    /** Applies the selected organization's primary-email policy to manual account creation. */
+    @Autowired
+    private InstitutionalEmailPolicy institutionalEmailPolicy;
 
     /**
-     * Creates the service with its dependencies.
-     *
-     * @param repository          the user repository
-     * @param credentialService   the credential service
-     * @param passwordEncoder     the password encoder
+     * Creates the service with its identity, terms, and account collaborators.
+     * @param repository the user repository
+     * @param credentialService the credential service
+     * @param passwordEncoder the password encoder
      * @param ephemeralTokenService the service for ephemeral tokens
-     * @param eventPublisher      the account event publisher
-     * @param topicProperties     the Kafka topic properties
+     * @param eventPublisher the account event publisher
+     * @param topicProperties Kafka topic names
      * @param termsVersionService reads the current ACTIVE terms version
-     * @param gitLinkService      the service for git provider links
-     * @param imageStorage        the profile image storage
+     * @param gitLinkService manages provider links and onboarding
+     * @param imageStorage profile image storage
      * @param termsAcceptanceRecorder the terms-acceptance event log
      * @param systemClock clock used to stamp acceptance/revocation events
+     * @param actorPermissions effective permissions of the acting person
+     * @param publicRefCodec opaque reference of an account
+     * @param userUpsertedPublisher publishes the directory copy of an account
      */
-    // 11 dependencies: one @param per field exceeds PMD's 6-line CommentSize cap.
+    // 13 dependencies: one @param per field exceeds PMD's 6-line CommentSize cap.
     public UserService(UserRepository repository, CredentialService credentialService,
                        PasswordEncoder passwordEncoder, EphemeralTokenService ephemeralTokenService,
                        AccountEventPublisher eventPublisher,
                        KafkaTopicsProperties topicProperties,
                        TermsVersionService termsVersionService,
                        GitProviderLinkService gitLinkService, ProfileImageStorage imageStorage,
-                       TermsAcceptanceRecorder termsAcceptanceRecorder, Clock systemClock) {
+                       TermsAcceptanceRecorder termsAcceptanceRecorder, Clock systemClock,
+                       ActorPermissions actorPermissions, PublicRefCodec publicRefCodec,
+                       UserUpsertedPublisher userUpsertedPublisher) {
         this.repo = repository;
         this.credentials = credentialService;
         this.encoder = passwordEncoder;
@@ -111,28 +161,31 @@ public class UserService {
         this.images = imageStorage;
         this.termsLog = termsAcceptanceRecorder;
         this.clock = systemClock;
+        this.permissions = actorPermissions;
+        this.publicRefs = publicRefCodec;
+        this.userUpserted = userUpsertedPublisher;
     }
 
     /**
-     * RF-ROL-06 step 4 - the audit event of a deactivation, on the topic this
-     * service owns. Nobody else reads the users table, so without this event
-     * the rest of the platform never learns that an account is gone.
-     *
-     * @param userId        the id of the deactivated account
-     * @param role          the account role at the time of deactivation
-     * @param deactivatedBy the id of the operator who performed it
-     * @param deactivatedAt when the deactivation was committed
-     */
+ * RF-ROL-06 step 4 - the audit event of a deactivation, on the topic this
+ * service owns. Nobody else reads the users table, so without this event
+ * the rest of the platform never learns that an account is gone.
+ *
+ * @param userId        the id of the deactivated account
+ * @param role          the account role at the time of deactivation
+ * @param deactivatedBy the id of the operator who performed it
+ * @param deactivatedAt when the deactivation was committed
+ */
     public record AccountDeactivatedPayload(String userId, String role, String deactivatedBy,
                                             String deactivatedAt) {
         /**
-         * Validates that no field is null.
-         *
-         * @param userId        the id of the deactivated account
-         * @param role          the account role at the time of deactivation
-         * @param deactivatedBy the id of the operator who performed it
-         * @param deactivatedAt when the deactivation was committed
-         */
+ * Validates that no field is null.
+ *
+ * @param userId        the id of the deactivated account
+ * @param role          the account role at the time of deactivation
+ * @param deactivatedBy the id of the operator who performed it
+ * @param deactivatedAt when the deactivation was committed
+ */
         // 4 components: one @param per component exceeds PMD's 6-line cap.
         public AccountDeactivatedPayload {
             Objects.requireNonNull(userId, "userId is required");
@@ -143,32 +196,54 @@ public class UserService {
     }
 
     /**
-     * Returns the full profile of the current user.
-     *
-     * @param id the user id
-     * @return the current user data
+     * Returns the current account using its persisted namespace.
+     * @param id account identifier
+     * @return the current account profile and legal notices
      */
     @Transactional(readOnly = true)
     public UserMeResponse me(UUID id) {
-        return me(id, gitLinks::isLinkRequired);
+        User user = find(id);
+        return me(id, user.getOrganizationId(), () -> gitLinks.isLinkRequired(user.getOrganizationId()));
     }
 
     /**
-     * Returns the full profile of the current user, taking the git-link rule from
-     * the caller so a request that also released onboarding reads it only once.
-     * Only a STUDENT is ever asked to link, so the supplier is not used for other roles.
-     *
-     * @param id the user id
-     * @param linkRequired whether a link is currently required, evaluated lazily
-     * @return the current user data
+     * Returns the current account only in the supplied organization namespace.
+     * @param id account identifier
+     * @param organizationId trusted organization scope, or null for platform accounts
+     * @return the current account profile and legal notices
+     */
+    @Transactional(readOnly = true)
+    public UserMeResponse me(UUID id, UUID organizationId) {
+        return me(id, organizationId, () -> gitLinks.isLinkRequired(organizationId));
+    }
+
+    /**
+     * Uses an already-evaluated lazily supplied Git-link rule for this request.
+     * @param id account identifier
+     * @param linkRequired lazily evaluated Git-link requirement
+     * @return the current account profile and legal notices
      */
     @Transactional(readOnly = true)
     public UserMeResponse me(UUID id, Supplier<Boolean> linkRequired) {
-        User u = find(id);
+        User user = find(id);
+        return me(id, user.getOrganizationId(), linkRequired);
+    }
+
+    /**
+     * Returns terms notices and profile data from the trusted organization scope.
+     * @param id account identifier
+     * @param organizationId trusted organization scope, or null for platform accounts
+     * @param linkRequired lazily evaluated Git-link requirement
+     * @return the current account profile and legal notices
+     */
+    @Transactional(readOnly = true)
+    // The legal-notice branches preserve independent active, scheduled, and cancellation notices.
+    @SuppressWarnings("PMD.CognitiveComplexity")
+    public UserMeResponse me(UUID id, UUID organizationId, Supplier<Boolean> linkRequired) {
+        User u = findInOrganization(organizationId, id);
+        Organization organization = u.getOrganizationId() == null ? null
+                : organizationRepository.findById(u.getOrganizationId()).orElse(null);
         TermsVersion active = termsVersions.getActiveVersion().orElse(null);
-        // DEC-T01: an account that never accepted ANYTHING is always blocking,
-        // with no grace period - the enforcementDate check below only governs
-        // RE-acceptance of a newer version once a prior one was accepted.
         boolean reacceptanceRequired = active != null && (
                 u.getAcceptedTermsVersion() == null
                 || (active.getEnforcementDate() != null
@@ -178,16 +253,12 @@ public class UserService {
                 && !active.getVersionCode().equals(u.getAcceptedTermsVersion())
                 && !active.getVersionCode().equals(u.getTermsLastSeenVersion())
                 && !reacceptanceRequired;
-        // An announced (SCHEDULED) version is news too, until the account dismisses or
-        // pre-accepts it; the profile's dismiss and early-accept buttons clear it.
         TermsVersion scheduled = termsVersions.getScheduledVersion().orElse(null);
         String scheduledCode = scheduled == null ? null : scheduled.getVersionCode();
         boolean scheduledNewsAvailable = !reacceptanceRequired && scheduledCode != null
                 && !scheduledCode.equals(u.getAcceptedTermsVersion())
                 && !scheduledCode.equals(u.getTermsLastSeenVersion())
                 && !scheduledCode.equals(u.getPreAcceptedTermsVersion());
-        // A launch the account was told about and that got cancelled (DEC-T24) is news until the
-        // account acknowledges it.
         boolean cancelledNewsAvailable = !reacceptanceRequired && u.getCancelledTermsNoticeVersion() != null;
         boolean newerTermsAvailable = newerActiveAvailable || scheduledNewsAvailable || cancelledNewsAvailable;
         return new UserMeResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
@@ -199,31 +270,21 @@ public class UserService {
                 u.getTermsAcceptedAt(), u.getAcceptedTermsVersion(), u.getPasswordChangedAt(),
                 u.getSecondaryEmail(), u.isSecondaryEmailVerified(),
                 u.isGoogleLinked(), u.getGoogleEmail(),
+                u.getOrganizationId() == null ? null : u.getOrganizationId().toString(),
+                organization == null ? null : organization.getSlug(),
                 active == null ? null : active.getVersionCode(),
                 active == null ? null : active.getEnforcementDate(),
                 reacceptanceRequired, newerTermsAvailable, u.getPreAcceptedTermsVersion(),
-                // DEC-T24: flagged at cancel time for the accounts that were told about the launch.
-                u.getCancelledTermsNoticeVersion(),
-                // The dismissed notice survives a reload: the profile hides "Ignorar" for it.
-                u.getTermsLastSeenVersion(),
-                // Lets a client tell that the announced launch changed even when the flag did not.
-                scheduledCode,
-                // Moves on every (re)schedule of that code, so an edited relaunch is noticed too.
+                u.getCancelledTermsNoticeVersion(), u.getTermsLastSeenVersion(), scheduledCode,
                 scheduled == null ? null : scheduled.getUpdatedAt().toString(),
-                u.getRole() == Role.STUDENT && linkRequired.get());
+                u.getRole() == Role.STUDENT && linkRequired.get(),
+                organization == null ? Mascot.NONE : organization.mascotFor(u.getRole()));
     }
 
     /**
-     * Closes onboarding for a student the requirement no longer holds back (an
-     * ADMIN lifted the git-link rule after the tour). Separate from {@link #me}
-     * because it writes, and a concurrent call losing the optimistic lock fails
-     * at commit, where only the caller can catch it.
-     *
-     * <p>Only an ACTIVE STUDENT still in onboarding is looked at, and everybody else
-     * returns before the setting is read.
-     *
-     * @param id the user id
-     * @param linkRequired whether a link is currently required, evaluated lazily
+     * Releases an eligible student when the Git-link requirement was lifted.
+     * @param id account identifier
+     * @param linkRequired lazily evaluated Git-link requirement
      */
     @Transactional
     public void releaseOnboardingIfReady(UUID id, Supplier<Boolean> linkRequired) {
@@ -233,20 +294,20 @@ public class UserService {
         }
     }
 
-    /**
-     * Whether a student must currently link a Git provider to finish onboarding.
-     *
-     * @return the effective rule: the ADMIN's switch and an available provider
+    /** Returns the effective Git-link requirement for student onboarding.
+     * @param organizationId organization whose requirement is read
+     * @return true when students of that organization must link a Git provider
      */
-    public boolean gitLinkRequired() {
-        return gitLinks.isLinkRequired();
+    public boolean gitLinkRequired(UUID organizationId) {
+        return gitLinks.isLinkRequired(organizationId);
     }
 
     /**
      * Returns another user's profile. PROFESSOR and GESTOR see the public
-     * fields only; ADMIN also sees {@code email}, {@code legajo} and
-     * {@code accountStatus}. A service caller with the dedicated scope may
-     * see only {@code legajo} in addition to the public fields.
+     * fields only; ADMIN also sees {@code email}, {@code legajo},
+     * {@code accountStatus}, {@code role} and {@code createdAt}. A service
+     * caller with the dedicated scope may see only {@code legajo} in addition
+     * to the public fields.
      *
      * <p>CA2: a STUDENT never reaches this — not even for their own id, which
      * is what {@link #me} is for — so it is rejected before the target is
@@ -262,17 +323,91 @@ public class UserService {
      */
     @Transactional(readOnly = true)
     public ProfileResponse profile(UUID actorId, UUID id, boolean serviceCanReadLegajo) {
-        Role actorRole = actorId != null ? find(actorId).getRole() : null;
-        if (actorRole == Role.STUDENT) {
-            throw ApiException.accessDenied();
+        UUID organizationId = actorId == null ? find(id).getOrganizationId() : find(actorId).getOrganizationId();
+        return profile(actorId, id, serviceCanReadLegajo, organizationId);
+    }
+
+    /** Returns a profile only when the target belongs to the supplied namespace.
+     * @param actorId person caller, or null for a service
+     * @param id target account identifier
+     * @param serviceCanReadLegajo service permission for the legajo field
+     * @param organizationId trusted organization scope
+     * @return the visible profile fields
+     */
+    @Transactional(readOnly = true)
+    public ProfileResponse profile(UUID actorId, UUID id, boolean serviceCanReadLegajo, UUID organizationId) {
+        if (actorId != null) {
+            permissions.requireAny(actorId, UsersPermissions.USERS_READ, UsersPermissions.DIRECTORY_READ);
         }
-        User u = find(id);
-        boolean isAdmin = actorRole == Role.ADMIN;
-        boolean canReadLegajo = isAdmin || (actorRole == null && serviceCanReadLegajo);
-        return new ProfileResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
+        User u = findInOrganization(organizationId, id);
+        // One branch per audience, so the ADMIN-only fields are decided in one
+        // place and can never leak to a caller that only holds users.legajo.read.
+        if (actorId != null && permissions.readsEveryRole(actorId)) {
+            return profileOf(u, u.getEmail(), u.getLegajo(), u.getAccountStatus(),
+                    u.getRole(), u.getCreatedAt());
+        }
+        String legajo = actorId == null && serviceCanReadLegajo ? u.getLegajo() : null;
+        return profileOf(u, null, legajo, null, null, null);
+    }
+
+    /**
+     * Returns the profile a teacher sees of a student of a cohort the teacher teaches: the public fields
+     * plus {@code email} and {@code legajo}. The relation to the cohort is verified by the caller, never here;
+     * {@code account_status}, {@code role} and {@code created_at} stay {@code null}.
+     *
+     * @param organizationId trusted organization of both accounts
+     * @param id the student account
+     * @return the profile fields a cohort teacher may see
+     */
+    @Transactional(readOnly = true)
+    public ProfileResponse cohortStudentProfile(UUID organizationId, UUID id) {
+        User u = findInOrganization(organizationId, id);
+        return profileOf(u, u.getEmail(), u.getLegajo(), null, null, null);
+    }
+
+    /**
+     * Builds a profile from the public fields of the account plus the
+     * restricted ones the caller was allowed to see.
+     *
+     * @param u             the account whose profile is returned
+     * @param email         the email, or {@code null} when the caller may not see it
+     * @param legajo        the legajo, or {@code null} when the caller may not see it
+     * @param accountStatus the status, or {@code null} when the caller may not see it
+     * @param role          the role, or {@code null} when the caller may not see it
+     * @param createdAt     the creation instant, or {@code null} when the caller may not see it
+     * @return the profile response
+     */
+    private ProfileResponse profileOf(User u, String email, String legajo, AccountStatus accountStatus,
+                                      Role role, Instant createdAt) {
+        return new ProfileResponse(u.getId().toString(), publicRefs.encode(u.getId()),
+                u.getFirstNames(), u.getLastNames(),
                 u.getGithubUsername(), u.getAvatarRef(), images.readUrl(u.getAvatarRef()),
-                isAdmin ? u.getEmail() : null, canReadLegajo ? u.getLegajo() : null,
-                isAdmin ? u.getAccountStatus() : null);
+                email, legajo, accountStatus, role, createdAt);
+    }
+
+    /**
+     * Resolves the account id of an identifier that came from a URL: the
+     * account's UUID or its opaque public reference.
+     *
+     * @param idOrRef id or public reference of an account
+     * @return the account id
+     */
+    public UUID resolveId(String idOrRef) {
+        return publicRefs.resolve(idOrRef);
+    }
+
+    /**
+     * Same as {@link #profile(UUID, UUID, boolean)}, for an id that came from a URL: it may be the
+     * account's UUID or its opaque public reference.
+     *
+     * @param actorId id of the authenticated person, or {@code null} for a service caller
+     * @param idOrRef id or public reference of the account whose profile is requested
+     * @param serviceCanReadLegajo whether a service caller was granted the legajo scope
+     * @return the profile data, scoped to the caller's role
+     */
+    @Transactional(readOnly = true)
+    public ProfileResponse profile(UUID actorId, String idOrRef, boolean serviceCanReadLegajo) {
+        return profile(actorId, publicRefs.resolve(idOrRef), serviceCanReadLegajo);
     }
 
     /**
@@ -286,26 +421,89 @@ public class UserService {
         return gitLinks.gitAuthor(id);
     }
 
-    /**
-     * Active accounts, newest first. ADMIN sees every account. GESTOR and
-     * PROFESSOR see only PROFESSOR and GESTOR. Any other role is denied.
-     *
-     * @param actorId the id of the operator requesting the list
-     * @return the directory rows, newest first
+    /** Returns GitHub author metadata only for a user in the supplied namespace.
+     * @param id account identifier
+     * @param organizationId trusted organization scope
+     * @return GitHub author metadata
      */
     @Transactional(readOnly = true)
+    public GitAuthorResponse gitAuthor(UUID id, UUID organizationId) {
+        findInOrganization(organizationId, id);
+        return gitLinks.gitAuthor(id);
+    }
+
+    /**
+ * Active accounts, newest first. Whoever reads and manages every role sees every account;
+ * any other holder of {@code users.users.read} or {@code users.directory.read} sees only
+ * PROFESSOR and GESTOR. Without either permission the call is denied.
+ *
+ * @param actorId the id of the operator requesting the list
+ * @return the directory rows, newest first
+ */
+    @Transactional(readOnly = true)
     public List<UserListItemResponse> list(UUID actorId) {
-        Role actorRole = find(actorId).getRole();
-        List<User> users = switch (actorRole) {
-            case ADMIN -> repo.findByDeletedAtIsNullOrderByCreatedAtDesc();
-            case GESTOR, PROFESSOR -> repo.findByRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(
-                    List.of(Role.PROFESSOR, Role.GESTOR));
-            default -> throw ApiException.accessDenied();
-        };
+        return list(actorId, find(actorId).getOrganizationId());
+    }
+
+    /** Lists accounts only in the trusted namespace of the request.
+     * @param actorId authenticated person identifier
+     * @param organizationId trusted organization scope, or null for platform accounts
+     * @return active directory rows
+     */
+    @Transactional(readOnly = true)
+    public List<UserListItemResponse> list(UUID actorId, UUID organizationId) {
+        permissions.requireAny(actorId, UsersPermissions.USERS_READ, UsersPermissions.DIRECTORY_READ);
+        List<User> users = permissions.readsEveryRole(actorId)
+                ? repo.findByOrganizationIdAndDeletedAtIsNullOrderByCreatedAtDesc(organizationId)
+                : repo.findByOrganizationIdAndRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(
+                        organizationId, List.of(Role.PROFESSOR, Role.GESTOR));
         return users.stream()
-                .map(u -> new UserListItemResponse(u.getId().toString(), u.getFirstNames(),
-                        u.getLastNames(), u.getLegajo(), u.getEmail(), u.getRole(),
-                        u.getAccountStatus(), u.getCreatedAt()))
+                .map(u -> UserListRows.of(u, publicRefs, images))
+                .toList();
+    }
+
+    /** Searches and paginates the same role-scoped account directory as {@link #list(UUID, UUID)}.
+     * @param actorId authenticated person identifier
+     * @param organizationId trusted organization scope
+     * @param query name, e-mail, or legajo search term
+     * @param page zero-based page index
+     * @param size requested page size
+     * @return one page of visible account records
+     */
+    @Transactional(readOnly = true)
+    public UserListPageResponse searchDirectory(UUID actorId, UUID organizationId, String query, int page, int size) {
+        permissions.requireAny(actorId, UsersPermissions.USERS_READ, UsersPermissions.DIRECTORY_READ);
+        if (page < 0 || size < 1 || size > MAX_DIRECTORY_PAGE_SIZE
+                || (long) page * size > Integer.MAX_VALUE) {
+            throw ApiException.validation("Page must be non-negative and page size must be between 1 and 100.");
+        }
+        String normalizedQuery = query == null ? "" : query.trim();
+        String term = normalizedQuery.isEmpty() ? null : normalizedQuery;
+        if (term != null && term.length() > MAX_DIRECTORY_SEARCH_TERM_LENGTH) {
+            throw ApiException.validation("Search term must be at most 100 characters.");
+        }
+        List<Role> visibleRoles = permissions.readsEveryRole(actorId)
+                ? List.of(Role.values()) : List.of(Role.PROFESSOR, Role.GESTOR);
+        Page<User> result = repo.searchOrganizationDirectory(organizationId, visibleRoles, term,
+                PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("email"))));
+        List<UserListItemResponse> items = result.getContent().stream()
+                .map(user -> UserListRows.of(user, publicRefs, images))
+                .toList();
+        return new UserListPageResponse(items, result.getNumber(), result.getSize(),
+                result.getTotalElements(), result.getTotalPages());
+    }
+
+    /**
+     * Other active administrators, for the staff chat (DEC-57). Names only.
+     *
+     * @param callerId the account asking, never part of the answer
+     * @param organizationId trusted organization of the caller, or null for platform accounts
+     * @return the active administrators of that namespace except the caller, by last and first names
+     */
+    @Transactional(readOnly = true)
+    public List<AdminContactResponse> adminContacts(UUID callerId, UUID organizationId) {
+        return repo.adminContacts(callerId, organizationId).stream()
+                .map(u -> new AdminContactResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames()))
                 .toList();
     }
 
@@ -318,7 +516,17 @@ public class UserService {
      */
     @Transactional
     public void completeOnboarding(UUID id, boolean tourOk) {
-        User u = find(id);
+        completeOnboarding(id, find(id).getOrganizationId(), tourOk);
+    }
+
+    /** Records onboarding for an account in its trusted request namespace.
+     * @param id authenticated user identifier
+     * @param organizationId trusted organization scope, or null for platform
+     * @param tourOk whether the guided tour was completed
+     */
+    @Transactional
+    public void completeOnboarding(UUID id, UUID organizationId, boolean tourOk) {
+        User u = findInOrganization(organizationId, id);
         // Only the false -> true transition is news: the endpoint may be
         // called again and Notifications must not see the tour finish twice.
         boolean alreadyCompleted = u.isGuidedTourCompleted();
@@ -334,63 +542,80 @@ public class UserService {
     }
 
     /**
-     * It crosses both modules with NO network in between: the reinforced confirmation
-     * (password again + 2FA) belongs to auth/, the business rules to users/.
-     *
-     * <p>SPEC §16.3 writes the reinforcement under "baja reforzada de ADMIN",
-     * and it used to be applied only when the TARGET was an ADMIN. It applies
-     * to every target now. What the reinforcement protects against is a stolen
-     * session, and a stolen session deactivating fifty STUDENT accounts is not
-     * a smaller incident than one deactivating a single ADMIN — the deletion is
-     * logical, but every one of those people is locked out until somebody
-     * notices. The target's role changes what is at stake for the PLATFORM
-     * (hence the last-ADMIN lock, which stays ADMIN-only); it does not change
-     * how sure we have to be about WHO is asking.
-     *
-     * <p>It costs nothing to widen: the screen already ran the three-step flow
-     * for every target and already collected a real code, so this only makes
-     * the service check what the UI was always sending.
-     *
-     * <p>The second factor is verified HERE and not in a filter: the code is
-     * single-use, so consuming it has to happen in the same transaction that
-     * performs the deactivation. Verifying it earlier would burn the code on a
-     * request that then fails a business rule — which is why it goes LAST, after
-     * every check that can reject: the role checks, the written confirmation,
-     * the password and the last-ADMIN lock.
-     *
-     * <p>That ordering is not cosmetic. The consume happens in Redis, which
-     * {@code @Transactional} does not roll back, so any rejection placed after
-     * it costs the operator a valid code and a fresh challenge for an operation
-     * that never took place.
-     *
-     * <p>It reaches {@code auth/} through {@link EphemeralTokenService} and not
-     * through {@code SecondFactorProvider} or {@code TokenStore} directly: SPEC
-     * §5.3 rule U4 makes that interface the only one {@code users/} may import
-     * from {@code auth/}.
-     *
-     * @param actorId  the id of the operator performing the deactivation
-     * @param targetId the id of the account being deactivated
-     * @param req      the reinforced confirmation (username, password and 2FA code)
-     */
+ * It crosses both modules with NO network in between: the reinforced confirmation
+ * (password again + 2FA) belongs to auth/, the business rules to users/.
+ *
+ * <p>SPEC §16.3 writes the reinforcement under "baja reforzada de ADMIN",
+ * and it used to be applied only when the TARGET was an ADMIN. It applies
+ * to every target now. What the reinforcement protects against is a stolen
+ * session, and a stolen session deactivating fifty STUDENT accounts is not
+ * a smaller incident than one deactivating a single ADMIN — the deletion is
+ * logical, but every one of those people is locked out until somebody
+ * notices. The target's role changes what is at stake for the PLATFORM
+ * (hence the last-ADMIN lock, which stays ADMIN-only); it does not change
+ * how sure we have to be about WHO is asking.
+ *
+ * <p>It costs nothing to widen: the screen already ran the three-step flow
+ * for every target and already collected a real code, so this only makes
+ * the service check what the UI was always sending.
+ *
+ * <p>The second factor is verified HERE and not in a filter: the code is
+ * single-use, so consuming it has to happen in the same transaction that
+ * performs the deactivation. Verifying it earlier would burn the code on a
+ * request that then fails a business rule — which is why it goes LAST, after
+ * every check that can reject: the role checks, the written confirmation,
+ * the password and the last-ADMIN lock.
+ *
+ * <p>That ordering is not cosmetic. The consume happens in Redis, which
+ * {@code @Transactional} does not roll back, so any rejection placed after
+ * it costs the operator a valid code and a fresh challenge for an operation
+ * that never took place.
+ *
+ * <p>It reaches {@code auth/} through {@link EphemeralTokenService} and not
+ * through {@code SecondFactorProvider} or {@code TokenStore} directly: SPEC
+ * §5.3 rule U4 makes that interface the only one {@code users/} may import
+ * from {@code auth/}.
+ *
+ * @param actorId  the id of the operator performing the deactivation
+ * @param targetId the id of the account being deactivated
+ * @param req      the reinforced confirmation (username, password and 2FA code)
+ */
     // Security ordering rationale exceeds PMD's 6-line CommentSize cap.
-    @Transactional
+    // READ_COMMITTED so the administrator count sees what other deactivations committed while this one waited.
+    @SuppressWarnings("PMD.PreserveStackTrace")
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deactivate(UUID actorId, UUID targetId, AdminDeactivationRequest req) {
-        User target = find(targetId);
+        deactivate(actorId, targetId, req, find(actorId).getOrganizationId());
+    }
 
-        // A GESTOR manages PROFESSOR and GESTOR accounts only - never ADMIN or STUDENT.
-        if (find(actorId).getRole() == Role.GESTOR
-                && target.getRole() != Role.PROFESSOR && target.getRole() != Role.GESTOR) {
+    /** Deactivates a target only inside the authenticated organization's namespace.
+     * @param actorId person performing the operation
+     * @param targetId target account
+     * @param req reinforced identity confirmation
+     * @param organizationId trusted organization scope
+     */
+    // Keep authorization, identity checks, second-factor consumption, and last-admin guards ordered.
+    @SuppressWarnings({"PMD.PreserveStackTrace", "PMD.CognitiveComplexity"})
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void deactivate(UUID actorId, UUID targetId, AdminDeactivationRequest req, UUID organizationId) {
+        User target = findInOrganization(organizationId, targetId);
+        findInOrganization(organizationId, actorId);
+
+        // Without whole-organization scope the actor manages PROFESSOR and GESTOR accounts only.
+        if (!permissions.managesEveryRole(actorId) && target.getRole() != Role.PROFESSOR && target.getRole() != Role.GESTOR) {
             throw ApiException.accessDenied();
         }
 
-        if (find(actorId).getRole() == Role.GESTOR && actorId.equals(targetId)) {
-            throw ApiException.cannotDeactivateSelf("A GESTOR cannot deactivate their own account.",
-                    Role.GESTOR.name());
-        }
-
-        if (target.getRole() == Role.ADMIN && actorId.equals(targetId)) {
-            throw ApiException.cannotDeactivateSelf("An ADMIN cannot deactivate their own account.",
-                    Role.ADMIN.name());
+        if (actorId.equals(targetId)) {
+            if (target.getRole() == Role.GESTOR) {
+                throw ApiException.cannotDeactivateSelf("A GESTOR cannot deactivate their own account.",
+                        Role.GESTOR.name());
+            }
+            if (target.getRole() == Role.ADMIN) {
+                throw ApiException.cannotDeactivateSelf("An ADMIN cannot deactivate their own account.",
+                        Role.ADMIN.name());
+            }
+            throw ApiException.validation("You cannot deactivate your own account.");
         }
 
         // ---- RF-ROL-06 step 1: reinforced identity. EVERY target. ----------
@@ -424,8 +649,18 @@ public class UserService {
         // request a fresh challenge to retry something that never happened.
         // The lock is a business rule like the ones above it, so it belongs on
         // the same side of the consume as they are.
-        if (target.getRole() == Role.ADMIN && repo.lockActive(Role.ADMIN).size() <= 1) {
+        List<UUID> activeAdmins = organizationId == null
+                ? repo.lockActive(Role.ADMIN) : repo.lockActiveForOrganization(organizationId, Role.ADMIN);
+        if (target.getRole() == Role.ADMIN && activeAdmins.size() <= 1) {
             throw ApiException.lastAdmin();
+        }
+        // D-P2: the last active holder of the system ORG_ADMIN pack of an organization stays.
+        if (target.getOrganizationId() != null) {
+            try {
+                administrators.requireRemainsWithout(target.getOrganizationId(), targetId);
+            } catch (PermissionRuleException e) {
+                throw ApiException.lastOrgAdmin();
+            }
         }
 
         ephemeral.verifySecondFactor(actorId, req.twoFactorCode());
@@ -455,35 +690,49 @@ public class UserService {
                 USER_AGGREGATE, targetId,
                 new AccountDeactivatedPayload(targetId.toString(), target.getRole().name(),
                         actorId.toString(), target.getDeletedAt().toString()));
+        userUpserted.publish(target);
     }
 
     /**
-     * Changes the role of an account, enforcing the GESTOR scope and the
-     * last-ADMIN lock.
-     *
-     * @param actorId  the id of the operator performing the change
-     * @param targetId the id of the account whose role changes
-     * @param newRole  the new role
-     */
+ * Changes the role of an account, enforcing the GESTOR scope and the
+ * last-ADMIN lock.
+ *
+ * @param actorId  the id of the operator performing the change
+ * @param targetId the id of the account whose role changes
+ * @param newRole  the new role
+ */
     @Transactional
     public void changeRole(UUID actorId, UUID targetId, Role newRole) {
-        User target = find(targetId);
+        changeRole(actorId, targetId, newRole, find(actorId).getOrganizationId());
+    }
+
+    /** Changes a target role only inside the authenticated organization's namespace.
+     * @param actorId person performing the operation
+     * @param targetId target account
+     * @param newRole requested role
+     * @param organizationId trusted organization scope
+     */
+    @Transactional
+    public void changeRole(UUID actorId, UUID targetId, Role newRole, UUID organizationId) {
+        User target = findInOrganization(organizationId, targetId);
+        findInOrganization(organizationId, actorId);
 
         // A GESTOR can only move PROFESSOR/GESTOR accounts between those two
         // roles: it can neither touch an existing ADMIN or STUDENT, nor grant
         // ADMIN or STUDENT.
         boolean outOfScope = (target.getRole() != Role.PROFESSOR && target.getRole() != Role.GESTOR)
                 || (newRole != Role.PROFESSOR && newRole != Role.GESTOR);
-        if (find(actorId).getRole() == Role.GESTOR && outOfScope) {
+        if (!permissions.managesEveryRole(actorId) && outOfScope) {
             throw ApiException.accessDenied();
         }
 
-        if (find(actorId).getRole() == Role.GESTOR && actorId.equals(targetId)) {
+        if (!permissions.managesEveryRole(actorId) && actorId.equals(targetId)) {
             throw ApiException.cannotChangeOwnRole("A GESTOR cannot change their own role.", Role.GESTOR.name());
         }
 
-        if (target.getRole() == Role.ADMIN && newRole != Role.ADMIN
-                && repo.lockActive(Role.ADMIN).size() <= 1) {
+        List<UUID> activeAdmins = organizationId == null
+                ? repo.lockActive(Role.ADMIN) : repo.lockActiveForOrganization(organizationId, Role.ADMIN);
+        if (target.getRole() == Role.ADMIN && newRole != Role.ADMIN && activeAdmins.size() <= 1) {
             throw ApiException.lastAdmin();
         }
         Role oldRole = target.getRole();
@@ -494,6 +743,7 @@ public class UserService {
                 USER_AGGREGATE, targetId,
                 new RoleChangedPayload(targetId.toString(), oldRole.name(), newRole.name(),
                         actorId.toString()));
+        userUpserted.publish(target);
 
         // Same reasoning as deactivate() (DEC-22): the gateway's AccountStateGuard
         // reads the role from the access token, not from this table. Without
@@ -510,15 +760,15 @@ public class UserService {
     }
 
     /**
-     * Deletes all sessions once the enclosing transaction commits,
-     * instead of immediately. Both {@link #deactivate} and {@link #changeRole}
-     * change the row that {@code AccountStateGuard} would otherwise still read
-     * as authoritative if a login raced in before the commit; running the
-     * deletion after commit means every session in existence once this returns
-     * reflects the new state, not the one being replaced.
-     *
-     * @param targetId the id of the account whose session is deleted
-     */
+ * Deletes all sessions once the enclosing transaction commits,
+ * instead of immediately. Both {@link #deactivate} and {@link #changeRole}
+ * change the row that {@code AccountStateGuard} would otherwise still read
+ * as authoritative if a login raced in before the commit; running the
+ * deletion after commit means every session in existence once this returns
+ * reflects the new state, not the one being replaced.
+ *
+ * @param targetId the id of the account whose session is deleted
+ */
     private void deleteSessionAfterCommit(UUID targetId) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             ephemeral.deleteSession(targetId);
@@ -704,17 +954,42 @@ public class UserService {
      */
     @Transactional
     public UUID create(UUID actorId, String firstNames, String lastNames, String email, String password) {
+        return create(actorId, firstNames, lastNames, email, password, find(actorId).getOrganizationId());
+    }
+
+    /** Creates an administrator within the trusted organization context.
+     * @param actorId person creating the account
+     * @param firstNames account first names
+     * @param lastNames account last names
+     * @param email normalized account email
+     * @param password account password
+     * @param organizationId trusted organization scope
+     * @return the new account identifier
+     */
+    @Transactional
+    public UUID create(UUID actorId, String firstNames, String lastNames, String email, String password,
+                       UUID organizationId) {
         PasswordPolicy.validate(password);
         String normalized = email.toLowerCase(Locale.ROOT);
-        if (repo.findByEmailAndDeletedAtIsNull(normalized).isPresent()
-                || repo.findBySecondaryEmailAndDeletedAtIsNull(normalized).isPresent()) {
+        findInOrganization(organizationId, actorId);
+        if (organizationId != null) {
+            institutionalEmailPolicy.validate(normalized, organizationId);
+        }
+        if (repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(organizationId, normalized).isPresent()
+                || repo.findByOrganizationIdAndSecondaryEmailAndDeletedAtIsNull(organizationId, normalized).isPresent()) {
             throw ApiException.duplicateEmail();
         }
 
         String currentTermsVersion = termsVersions.getActiveVersion()
                 .map(TermsVersion::getVersionCode).orElse(null);
-        User u = User.createAdmin(firstNames, lastNames, normalized, encoder.encode(password), currentTermsVersion);
+        User u = User.createAdminForOrganization(organizationId, firstNames, lastNames, normalized,
+                encoder.encode(password), currentTermsVersion);
+        if (organizationId == null) {
+            u.resolveOnboardingNotApplicable();
+        }
+        emailScopeGuard.assertAvailable(organizationId, normalized, u.getId());
         repo.saveAndFlush(u);
+        initialPacks.forNewAccount(u.getId(), u.getOrganizationId(), u.getRole());
 
         events.publish(topics.identityAuditEvents(), u.getId().toString(), "ACCOUNT_CREATED_BY_ADMIN", 1,
                 USER_AGGREGATE, u.getId(),
@@ -726,5 +1001,10 @@ public class UserService {
 
     private User find(UUID id) {
         return repo.findByIdAndDeletedAtIsNull(id).orElseThrow(ApiException::accessDenied);
+    }
+
+    private User findInOrganization(UUID organizationId, UUID id) {
+        return repo.findByOrganizationIdAndIdAndDeletedAtIsNull(organizationId, id)
+                .orElseThrow(ApiException::routeNotFound);
     }
 }

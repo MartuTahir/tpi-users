@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.entities.ServiceClient;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.ServiceClientRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AssessmentTokenAudit;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AssessmentTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.AssessmentRevocationStore;
@@ -37,11 +38,13 @@ class AssessmentTokenServiceTest {
     private static final Instant NOW = Instant.parse("2026-10-06T12:00:00Z");
     private static final UUID STUDENT_ID = UUID.randomUUID();
     private static final UUID ATTEMPT_ID = UUID.randomUUID();
+    private static final UUID ORGANIZATION_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     private ServiceClientRepository repository;
     private TokenService tokens;
     private AssessmentRevocationStore revocations;
     private AssessmentTokenService service;
+    private AssessmentTokenAudit audit;
 
     @BeforeEach
     void setUp() {
@@ -51,9 +54,11 @@ class AssessmentTokenServiceTest {
         ScopeCatalog catalog = new ScopeCatalog(
                 "assessment.ingest:ingest-service,assessment.git:git-service,assessment.ai:ingest-service");
         JwtProperties jwt = new JwtProperties("users-service", Duration.ofMinutes(10),
-                Duration.ofDays(7), Duration.ofMinutes(5), Duration.ofHours(8), "key", "jwks", "kid");
+                Duration.ofDays(7), Duration.ofMinutes(5), Duration.ofHours(8), "key", "jwks", "kid",
+                Duration.ofSeconds(30));
+        audit = mock(AssessmentTokenAudit.class);
         service = new AssessmentTokenService(repository, tokens, catalog, jwt, revocations,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC), audit);
         when(repository.findByClientIdAndDeletedAtIsNull(CLIENT_ID))
                 .thenReturn(java.util.Optional.of(ServiceClient.create(CLIENT_ID, "hash", "test",
                         Set.of("assessment.ingest", "assessment.git", "assessment.submit"),
@@ -101,10 +106,11 @@ class AssessmentTokenServiceTest {
         ScopeCatalog catalog = new ScopeCatalog(
                 "assessment.ingest:ingest-service,assessment.git:git-service,assessment.ai:ingest-service");
         JwtProperties jwt = new JwtProperties("users-service", Duration.ofMinutes(10),
-                Duration.ofDays(7), Duration.ofMinutes(5), Duration.ofHours(8), "key", "jwks", "kid");
+                Duration.ofDays(7), Duration.ofMinutes(5), Duration.ofHours(8), "key", "jwks", "kid",
+                Duration.ofSeconds(30));
         AssessmentTokenService fractionalClockService = new AssessmentTokenService(repository, tokens,
                 catalog, jwt, revocations,
-                Clock.fixed(NOW.plusMillis(500), ZoneOffset.UTC));
+                Clock.fixed(NOW.plusMillis(500), ZoneOffset.UTC), mock(AssessmentTokenAudit.class));
 
         assertThatThrownBy(() -> fractionalClockService.issue(CLIENT_ID, STUDENT_ID, ATTEMPT_ID,
                 NOW.plusSeconds(1), "ingest-service", Set.of("assessment.ingest")))
@@ -126,9 +132,39 @@ class AssessmentTokenServiceTest {
 
     @Test
     void revokeDelegatesToTheRevocationStore() {
-        service.revoke(CLIENT_ID, ATTEMPT_ID);
+        service.revoke(CLIENT_ID, ATTEMPT_ID, ORGANIZATION_ID);
 
         verify(revocations).revoke(ATTEMPT_ID);
+    }
+
+    @Test
+    void revokeDropsTheLivenessMarkerBeforeItReportsTheRevocation() {
+        service.revoke(CLIENT_ID, ATTEMPT_ID, ORGANIZATION_ID);
+
+        var order = inOrder(revocations, audit);
+        order.verify(revocations).revoke(ATTEMPT_ID);
+        order.verify(audit).revoked(CLIENT_ID, ATTEMPT_ID, ORGANIZATION_ID, NOW);
+    }
+
+    @Test
+    void aFailedAuditNeverLeavesTheAttemptAlive() {
+        doThrow(new IllegalStateException("outbox unavailable")).when(audit)
+                .revoked(CLIENT_ID, ATTEMPT_ID, ORGANIZATION_ID, NOW);
+
+        assertThatThrownBy(() -> service.revoke(CLIENT_ID, ATTEMPT_ID, ORGANIZATION_ID))
+                .isInstanceOf(IllegalStateException.class);
+
+        verify(revocations).revoke(ATTEMPT_ID);
+    }
+
+    @Test
+    void revokeWithoutOrganizationIsRefusedBeforeAnythingChanges() {
+        assertThatThrownBy(() -> service.revoke(CLIENT_ID, ATTEMPT_ID, null))
+                .isInstanceOf(ApiException.class)
+                .satisfies(error -> assertThat(((ApiException) error).getStatus().value()).isEqualTo(403));
+
+        verify(revocations, never()).revoke(any());
+        verify(audit, never()).revoked(any(), any(), any(), any());
     }
 
     @Test
@@ -137,17 +173,18 @@ class AssessmentTokenServiceTest {
                 .thenReturn(java.util.Optional.of(ServiceClient.create("other-service", "hash", "test",
                         Set.of("assessment.ingest"))));
 
-        assertThatThrownBy(() -> service.revoke("other-service", ATTEMPT_ID))
+        assertThatThrownBy(() -> service.revoke("other-service", ATTEMPT_ID, ORGANIZATION_ID))
                 .isInstanceOf(ApiException.class)
                 .satisfies(error -> assertThat(((ApiException) error).getStatus().value()).isEqualTo(403));
         verify(revocations, never()).revoke(any());
+        verify(audit, never()).revoked(any(), any(), any(), any());
     }
 
     @Test
     void failedRevocationDeleteMapsToStorageUnavailable() {
         doThrow(new IllegalStateException("redis unavailable")).when(revocations).revoke(ATTEMPT_ID);
 
-        assertThatThrownBy(() -> service.revoke(CLIENT_ID, ATTEMPT_ID))
+        assertThatThrownBy(() -> service.revoke(CLIENT_ID, ATTEMPT_ID, ORGANIZATION_ID))
                 .isInstanceOf(ApiException.class)
                 .satisfies(error -> assertThat(((ApiException) error).getStatus().value()).isEqualTo(503));
     }

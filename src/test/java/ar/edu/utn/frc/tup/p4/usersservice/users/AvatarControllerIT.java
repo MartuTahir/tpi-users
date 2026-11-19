@@ -58,6 +58,7 @@ import static org.mockito.Mockito.when;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @TestPropertySource(properties = {"users.storage.access-key=test", "users.storage.secret-key=test"})
 class AvatarControllerIT extends AbstractIntegrationTest {
+    private static final java.util.UUID TUP_ID = java.util.UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     private static final String PATH = "/api/users/me/avatar";
 
@@ -159,6 +160,7 @@ class AvatarControllerIT extends AbstractIntegrationTest {
         HttpResponse<String> r = HttpClient.newHttpClient().send(
                 request("POST", "/upload-url", "{\"content_type\":\"image/png\",\"size\":10}")
                         .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                        .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                         .header(IdentityHeaders.SERVICE_ID, "courses-service").build(),
                 HttpResponse.BodyHandlers.ofString());
 

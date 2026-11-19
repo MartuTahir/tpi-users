@@ -2,18 +2,24 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.BackofficeParameterClient;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.ParameterValue;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.SecondaryEmailRequestResult;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.SecondaryEmailService;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 
@@ -23,10 +29,13 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.when;
 
 /**
  * Backup email: the institutional code, the proof link, and the cases that
@@ -40,8 +49,11 @@ class SecondaryEmailIT extends AbstractIntegrationTest {
 
     @Autowired SecondaryEmailService secondary;
     @Autowired UserRepository users;
+    @Autowired OrganizationRepository organizations;
     @Autowired OutboxRepository outbox;
     @Autowired StringRedisTemplate redis;
+    @Value("${users.front-url}") String frontendUrl;
+    @MockitoBean BackofficeParameterClient backoffice;
 
     @Test
     void requestingASecondaryEmailPublishesTheChangeCodeOnlyToTheInstitutionalAddress() {
@@ -124,7 +136,25 @@ class SecondaryEmailIT extends AbstractIntegrationTest {
         assertThat(stored.isSecondaryEmailVerified()).isFalse();
         JsonNode payload = payload(latest(user.getId(), PROOF));
         assertThat(payload.get("to").asText()).isEqualTo(personal);
-        assertThat(payload.get("variables").get("enlace").asText()).contains("/secondary-email?token=");
+        assertThat(payload.get("variables").get("enlace").asText())
+                .startsWith(frontendUrl + "/platform/secondary-email?token=");
+    }
+
+    @Test
+    void secondaryEmailProofLinkUsesTheUsersOrganizationContext() {
+        Organization organization = organizations.findBySlugAndStatus("tup", Organization.Status.ACTIVE)
+                .orElseThrow();
+        User user = activeInOrganization(organization, "org-proof-" + SUF + "@utn.edu.ar");
+        String personal = personal();
+        secondary.request(user.getId(), personal);
+        secondary.confirm(user.getId(), personal, codeOf(latest(user.getId(), CHANGE)));
+
+        String link = payload(latest(user.getId(), PROOF)).get("variables").get("enlace").asText();
+
+        assertThat(link).startsWith(frontendUrl + "/o/" + organization.getSlug()
+                + "/secondary-email?token=");
+        assertThat(link.substring(link.indexOf("?token=") + "?token=".length()))
+                .matches("[A-Za-z0-9_-]{43}");
     }
 
     @Test
@@ -238,21 +268,38 @@ class SecondaryEmailIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void institutionalSubdomainAccountAndForeignAddressesAreRejectedBeforeMail() {
+    void accountEmailAndForeignAddressesAreRejectedBeforeMail() {
         User user = active("policy-" + SUF + "@utn.edu.ar");
         User other = storedUnverified("foreign-" + SUF + "@utn.edu.ar");
         User professor = active("manuel-" + SUF + "@gmail.com");
         String foreign = fresh(other.getId()).getSecondaryEmail();
         long before = totalOutboxEvents();
 
-        assertType(() -> secondary.request(user.getId(), "other-" + SUF + "@utn.edu.ar"),
-                ErrorTypes.INSTITUTIONAL_EMAIL);
-        assertType(() -> secondary.request(user.getId(), "student." + SUF + "@dept.utn.edu.ar"),
-                ErrorTypes.INSTITUTIONAL_EMAIL);
-        assertType(() -> secondary.request(user.getId(), user.getEmail()), ErrorTypes.INSTITUTIONAL_EMAIL);
+        assertType(() -> secondary.request(user.getId(), user.getEmail()), ErrorTypes.SAME_AS_MAIN_EMAIL);
+        assertType(() -> secondary.request(user.getId(), user.getEmail().toUpperCase()),
+                ErrorTypes.SAME_AS_MAIN_EMAIL);
         assertType(() -> secondary.request(user.getId(), foreign), ErrorTypes.SECONDARY_EMAIL_TAKEN);
         assertType(() -> secondary.request(user.getId(), professor.getEmail()), ErrorTypes.SECONDARY_EMAIL_TAKEN);
         assertThat(totalOutboxEvents()).isEqualTo(before);
+    }
+
+    @Test
+    void secondary_email_accepts_any_domain_even_when_the_organization_lists_it() {
+        Organization organization = Organization.create("org-" + UUID.randomUUID().toString().substring(0, 8),
+                "Test organization");
+        organizations.saveAndFlush(organization);
+        when(backoffice.fetchDomainParameter(organization.getId()))
+                .thenReturn(Optional.of(new ParameterValue(List.of("uba.edu.ar"), 1)));
+
+        User user = User.createForOrganization(organization.getId(), "Ana", "Perez",
+                "primary-" + SUF + "@uba.edu.ar", "$2a$12$h", Role.STUDENT, "v1");
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        users.saveAndFlush(user);
+
+        var institutional = secondary.request(user.getId(), "another-" + SUF + "@uba.edu.ar");
+        assertThat(institutional.result()).isEqualTo(SecondaryEmailRequestResult.CODE_REQUIRED);
+        var response = secondary.request(user.getId(), "personal-" + SUF + "@gmail.com");
+        assertThat(response.result()).isEqualTo(SecondaryEmailRequestResult.CODE_REQUIRED);
     }
 
     @Test
@@ -322,6 +369,13 @@ class SecondaryEmailIT extends AbstractIntegrationTest {
 
     private User active(String email) {
         User user = User.create("Ana", "Perez", email, "hash", Role.STUDENT, "v1");
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        return users.saveAndFlush(user);
+    }
+
+    private User activeInOrganization(Organization organization, String email) {
+        User user = User.createForOrganization(organization.getId(), "Ana", "Perez", email,
+                "hash", Role.STUDENT, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
         return users.saveAndFlush(user);
     }

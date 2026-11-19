@@ -103,17 +103,19 @@ public final class AdminEmergencyAudit {
      * @param userId recovered administrator
      * @param reference credential-free recovery reference
      * @param occurredAt consumption time
+     * @param organizationId trusted organization scope, or null for platform accounts
      * @param candidates other eligible accounts from the users boundary
      */
-    public void used(UUID userId, UUID reference, Instant occurredAt, List<AlertRecipient> candidates) {
+    public void used(UUID userId, UUID reference, Instant occurredAt, UUID organizationId,
+                     List<AlertRecipient> candidates) {
         var recipients = candidates.stream().filter(recipient -> validator.validate(recipient).isEmpty()).toList();
         String alertStatus = recipients.isEmpty() ? "NO_ELIGIBLE_RECIPIENTS" : "DELIVERY_DISABLED";
         if (notificationsEnabled && !recipients.isEmpty()) {
             Map<String, Object> variables = Map.of("adminId", userId.toString(),
                     "recoveryReference", reference.toString(), "occurredAt", occurredAt.toString());
             for (AlertRecipient recipient : recipients) {
-                mail.send(EmailType.ADMIN_MFA_EMERGENCY_USED, "user", recipient.userId(), reference.toString(),
-                        recipient.email(), variables);
+                mail.send(EmailType.ADMIN_MFA_EMERGENCY_USED, "user", recipient.userId(), organizationId,
+                        reference.toString(), recipient.email(), variables);
             }
             alertStatus = "OUTBOX_QUEUED";
         }
@@ -131,6 +133,7 @@ public final class AdminEmergencyAudit {
     public void write(UUID userId, String eventType, Map<String, Object> payload) {
         Map<String, Object> evidence = new HashMap<>(payload);
         evidence.put("user_id", userId);
-        publisher.publish(topics.identityAuditEvents(), userId.toString(), eventType, 1, "user", userId, evidence);
+        publisher.publish(topics.identityAuditEvents(), userId.toString(), eventType, 1,
+                publisher.userAuditSource(userId), evidence);
     }
 }

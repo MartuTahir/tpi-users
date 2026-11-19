@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.security;
 
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Supplies this service's own client_credentials-style token for an outbound
@@ -17,4 +18,14 @@ public interface ServiceTokenProvider {
      * @return the compact signed token
      */
     String tokenFor(String audience, Set<String> scopes);
+
+    /**
+     * Returns a service token with {@code org_id} set; the organization is required.
+     *
+     * @param audience the destination service
+     * @param scopes the scopes the call needs
+     * @param organizationId the organization the call acts in; null is rejected
+     * @return the compact signed token
+     */
+    String tokenFor(String audience, Set<String> scopes, UUID organizationId);
 }

@@ -92,7 +92,9 @@ public class AccountGateInterceptor implements HandlerInterceptor {
                 .orElseThrow(ApiException::invalidCredentials);
 
         if (!exemptions.contains(ACCOUNT_STATUS) && u.getAccountStatus() != AccountStatus.ACTIVE) {
-            throw ApiException.pendingAccount(u.getAccountStatus());
+            // A suspension is not a pending validation: its own type lets the
+            // frontend end the session instead of opening the pending screen.
+            throw ApiException.forAccountStatus(u.getAccountStatus());
         }
         if (!exemptions.contains(PASSWORD) && u.mustChangePassword()) {
             throw ApiException.passwordChangeRequired();

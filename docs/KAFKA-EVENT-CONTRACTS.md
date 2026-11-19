@@ -84,7 +84,11 @@ Example:
   - `entries`: array, required. Per roster row: `roster_entry_id` (UUID),
     `kind` (`NEW`, `EXISTING`, `RESUME`, `SKIPPED`), `reason`
     (`NOT_A_STUDENT`, `DEACTIVATED`, or `null`) and `expires_at` (the REAL
-    link expiry, `null` for `SKIPPED`).
+    link expiry, `null` for `SKIPPED`) and `mail_queued` (boolean: `true` when
+    a mail request was queued for the entry, so a `MAIL_DELIVERY_RESULT` will
+    follow; `false` when a live link was reused and no mail will be sent;
+    `null` for `SKIPPED`). Additive: consumers that ignore unknown fields keep
+    working.
 
 Example (payload):
 
@@ -94,9 +98,11 @@ Example (payload):
   "course_cohort_id": "0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60",
   "entries": [
     {"roster_entry_id": "11111111-2222-3333-4444-555555555555",
-     "kind": "EXISTING", "reason": null, "expires_at": "2026-10-13T12:00:05Z"},
+     "kind": "EXISTING", "reason": null, "expires_at": "2026-10-13T12:00:05Z",
+     "mail_queued": false},
     {"roster_entry_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-     "kind": "SKIPPED", "reason": "NOT_A_STUDENT", "expires_at": null}
+     "kind": "SKIPPED", "reason": "NOT_A_STUDENT", "expires_at": null,
+     "mail_queued": null}
   ]
 }
 ```
@@ -158,6 +164,53 @@ Example:
 }
 ```
 
+### USER_UPSERTED
+
+- Description: published when a directory-relevant account is created or
+  changes, so a subsystem holding its own copy of the directory can overwrite
+  it without waiting for a reconciliation. It carries the whole current state.
+  Written to the outbox in the same transaction as the change, so it only
+  leaves if the change commits.
+- Event Type: `USER_UPSERTED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: `tpi-notifications` (local copy of the directory).
+- Message key: `user_id`, so events of one user stay ordered.
+- Published when:
+  - a STUDENT, PROFESSOR or GESTOR account becomes `ACTIVE` (registration,
+    staff invitation, course validation, reconciliation or cohort invitation);
+  - the role changes;
+  - the account is deactivated (`account_status: DEACTIVATED`);
+  - the names are overwritten, which only happens when an unverified account
+    resumes its registration and is activated in the same step.
+- Never published for ADMIN accounts. A role change that makes an account ADMIN
+  publishes nothing, so a consumer keeps its previous copy until it reconciles.
+- Payload fields:
+  - `user_id`: string UUID, required.
+  - `first_names`: string, required.
+  - `last_names`: string, required.
+  - `role`: string, required (`STUDENT`, `PROFESSOR`, `GESTOR`).
+  - `account_status`: string, required (`ACTIVE`, `DEACTIVATED`).
+
+Example:
+
+```json
+{
+  "event_id": "8f3c1a2e-5b0d-4c7e-9a41-2d6f8e1b7c30",
+  "event_type": "USER_UPSERTED",
+  "event_version": 1,
+  "timestamp": "2026-10-22T14:05:00.000Z",
+  "producer": "tema-01-users-service",
+  "payload": {
+    "user_id": "3b7e5d1c-0a92-4f6b-8c13-7e4a9d2f5b68",
+    "first_names": "Sofía",
+    "last_names": "Gómez",
+    "role": "PROFESSOR",
+    "account_status": "ACTIVE"
+  }
+}
+```
+
 ### PASSWORD_CHANGED
 
 - Description: published when a password change is committed, either by the
@@ -174,6 +227,9 @@ Example:
   - `trigger`: string, required. `USER_CHANGE` (the user proved the current
     password) or `PASSWORD_RESET` (set through a reset link).
 - The payload never carries the password, its hash, or any link.
+- The same payload is also written to `identity.audit.events` (see
+  [Identity audit](#domain-identity-audit)) for the audit trail. Consumers of this topic are
+  not affected.
 
 Example:
 
@@ -408,8 +464,8 @@ Example:
 ## Domain: Identity audit
 
 - Topic: `identity.audit.events`
-- Message Key: the id of the affected record (`userId`, `entryId`, or
-  `requestId`, depending on the event). It is outside the JSON value.
+- Message Key: the id of the affected record (`userId`, `entryId`,
+  `requestId` or `attemptId`, depending on the event). It is outside the JSON value.
 - Justification: records of who did what must stay ordered for the same
   record, while different records can be distributed across partitions.
 - Every event still has its own unique `event_id`.
@@ -734,6 +790,98 @@ Example:
 - Payload fields: `course_cohort_id`, `email` (`null` when the whole cohort was
   revoked), `revoked_by`, `occurred_at`.
 
+### TOTP_ENABLED
+
+- Description: published when a user proves the pending TOTP secret with its first code and the
+  second factor becomes active (`TotpService.confirm`). It is written in the same transaction as
+  the activation, so a rejected confirm publishes nothing. Issuing the secret (`setup`) publishes
+  nothing: a secret that no code has proven is not a second factor yet.
+- Event Type: `TOTP_ENABLED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none. Security audit trail only; nobody is notified.
+- Message Key: `user_id`.
+- Payload fields:
+  - `user_id`: string UUID, required.
+  - `occurred_at`: string ISO-8601 instant, required.
+- The payload never carries the secret, a code or a recovery code.
+
+### TOTP_DISABLED
+
+- Description: published when a user turns the TOTP second factor off (`TotpService.disable`),
+  after the password and a code were accepted. Same transaction as the change.
+- Event Type: `TOTP_DISABLED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none. Security audit trail only; nobody is notified.
+- Message Key: `user_id`.
+- Payload fields: the same as `TOTP_ENABLED`.
+
+### TOTP_RECOVERY_CODES_REGENERATED
+
+- Description: published when a user replaces the recovery codes with new ones
+  (`TotpService.regenerateRecoveryCodes`). The confirm that first issues codes publishes
+  `TOTP_ENABLED` instead.
+- Event Type: `TOTP_RECOVERY_CODES_REGENERATED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none. Security audit trail only; nobody is notified.
+- Message Key: `user_id`.
+- Payload fields: the same as `TOTP_ENABLED`. Neither the old nor the new codes are published.
+
+### PASSWORD_CHANGED (audit copy)
+
+- Description: the `PASSWORD_CHANGED` event of the Users domain, written a second time to this
+  topic in the same transaction, so the audit trail has it without consumers of
+  `users.events` being involved.
+- Event Type: `PASSWORD_CHANGED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none. Security audit trail only.
+- Message Key: `user_id`.
+- Payload fields: the same as `PASSWORD_CHANGED` in the Users domain (`user_id`, `changed_at`,
+  `trigger`). It carries no password, hash or link.
+
+### LOGIN_LOCKED
+
+- Description: published when failed logins lock an **existing** account. Failed attempts are not
+  published one by one: that would record every address anyone types, registered or not. Only the
+  first refusal of each lock is published; the refusals during the same lock are not, and an
+  address that has no account publishes nothing. A new lock after the previous one expired is
+  published again.
+- Event Type: `LOGIN_LOCKED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none. Security audit trail only; the account owner is not notified.
+- Message Key: `user_id`.
+- Payload fields:
+  - `user_id`: string UUID, required.
+  - `occurred_at`: string ISO-8601 instant, required.
+  - `lock_seconds`: integer, required. How long the lock lasts from that refusal.
+- The payload carries neither the address nor the password. It is written in a transaction of its
+  own, because the refused login rolls its own back; if it cannot be written the login still
+  answers `too-many-attempts`.
+- Only locks of the password login are published. The Google sign-in has its own lock, counted per
+  Google id before any account is looked up, and it is not published.
+
+### ASSESSMENT_TOKEN_REVOKED
+
+- Description: published when a service client revokes the assessment tokens of an attempt
+  (`DELETE /api/users/auth/assessment-tokens/{attempt_id}`). Issuing tokens is routine and high
+  volume and is not published. The event is written before the revocation is applied and rolls
+  back with it, so nothing is reported that did not happen. A refused request publishes nothing.
+- Event Type: `ASSESSMENT_TOKEN_REVOKED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none. Security audit trail only.
+- Message Key: `attempt_id`.
+- Payload fields:
+  - `client_id`: string, required. The service client that asked for the revocation.
+  - `attempt_id`: string UUID, required.
+  - `occurred_at`: string ISO-8601 instant, required.
+- The revocation is idempotent, so a repeated request publishes another event: the request is
+  idempotent, the evidence is not. No token is ever published.
+
 ## Domain: Notifications
 
 
@@ -768,10 +916,20 @@ serialized snake_case:
 | `payload.to` | string email | yes | Destination email address. |
 | `payload.variables` | object | yes | Exact template-variable schema for the selected event type. |
 | `payload.correlation_id` | string UUID | no | Quoted back by the delivery result. E4 uses the `roster_entry_id`; omitted when null. |
+| `payload.organization` | object | no | Organization branding resolved from the persisted recipient or invitation; omitted for platform accounts. |
+| `payload.organization.display_name` | string | yes, when `organization` is present | Validated public display name, falling back to the organization name. |
+| `payload.organization.logo_url` | HTTPS URL | no | Validated public logo URL; omitted when no valid logo is configured. |
+| `payload.organization.primary_color` | string | no | Validated `#RGB` or `#RRGGBB` brand color. |
 
 The topic is `notifications.events` for every row. Unless a row says otherwise,
 the Kafka key and outbox aggregate id are the recipient's `user_id`, and the
 aggregate type is `user`.
+
+Users leaves `payload.to` and `payload.variables` unchanged when adding branding.
+The Notifications consumer's mail payload ignores unknown properties, so older
+consumers can continue reading requests with `payload.organization`. Users does
+not send `email_domain`: its organization email-domain list controls account
+registration and does not configure a sender domain.
 
 ### Mail event inventory
 
@@ -820,6 +978,57 @@ Example:
   }
 }
 ```
+
+## Consumed Contract: MAIL_DELIVERY_RESULT
+
+- Domain: Notifications (E5)
+- Topic: `notifications.events`
+- Event Type: `MAIL_DELIVERY_RESULT`
+- Event Version: `1`
+- Producer: `tema-11-social-notifications`
+- Consumer group: `users-service-invitation-delivery`
+- Contract keys: `users.kafka.mail-delivery.{event-type,event-version,producer}`.
+- Wire: snake_case, like the rest of the topic.
+
+This service consumes E5 to close the loop on the invitation mails it queued as
+E4. It is not the source of the panel: Cursos consumes the same event for that.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `payload.mail_event_id` | string UUID | yes | `event_id` of the E4 this result answers. |
+| `payload.correlation_id` | string UUID | no | Echo of the E4 value (`roster_entry_id` for invitations). Informational. |
+| `payload.recipient` | string email | yes | Address the mail was sent to. Checked against the token. |
+| `payload.occurred_at` | string ISO-8601 UTC | yes | Moment the provider reported the outcome. |
+| `payload.status` | string | yes | `SENT`, `FAILED` or `BOUNCED`. There is no `EXPIRED`. |
+| `payload.reason` | string | no | Provider reason, stored truncated to 200 characters. |
+
+Behavior:
+
+- **Join.** `payload.mail_event_id` resolves to `invit:mail:{mailEventId}`, an
+  index from the E4 id to the SHA-256 of the token that mail carried. It is
+  written in the same transaction that queues the mail and is deleted with the
+  link (redeem, revoke, rotation, rollback). An id this service never queued, or
+  one whose link was rotated, redeemed, revoked or expired, is discarded.
+- **State.** The result is stored on the invitation token (`v: 1`,
+  `deliveryStatus`, `deliveryUpdatedAt`, `deliveryReason`, `mailEventId`). The
+  new fields are additive, so an older pod keeps reading the value during a
+  rolling deploy. Delivery states only move forward: `QUEUED → SENT|FAILED|BOUNCED`,
+  `SENT → FAILED|BOUNCED`, `FAILED → BOUNCED`. The provider's clock never decides
+  control flow: an out-of-order result is still applied and only the stored
+  stamp is monotonic (`max(stored, occurred_at)`).
+- **Write.** Compare-and-set on the value just read (Lua `GET` + `SET KEEPTTL`),
+  never a save: a link redeemed, revoked or rotated in between fails the write
+  instead of being recreated. Five attempts, then
+  `InvitationDeliveryContendedException` (retryable, not poison) and a Kafka
+  retry with the claim rolled back.
+- **Idempotency.** The event id is claimed in `processed_events` with type
+  `MAIL_DELIVERY_RESULT` (the configured contract type); a redelivery is a no-op.
+  The index is checked first, so a result for a mail another service queued is
+  ignored without a claim.
+- **Poison.** Wrong `producer` or a malformed payload of this type is parked in
+  `notifications.events.DLT` without retries (3 retries × 2 s are reserved for
+  transient failures). Other types on this shared topic, unsupported versions
+  and unreadable JSON are ignored and never dead-lettered.
 
 ## Consumed Contract: GLOBAL_CONFIGURATION_CHANGED
 

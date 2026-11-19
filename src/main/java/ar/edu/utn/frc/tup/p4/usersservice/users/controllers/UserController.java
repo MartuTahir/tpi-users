@@ -1,18 +1,23 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.gates.SkipAccountGate;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminContactResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.CreateUserRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OnboardingRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ProfileResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitAuthorResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.RoleChangeRequest;
-import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserMeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationResourceGuard;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -32,6 +37,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -50,9 +56,17 @@ public class UserController {
 
     /** Response code shared by every successful operation in this controller. */
     private static final String OK = "200";
+    /** Page size used when directory search is requested without an explicit size. */
+    private static final int DEFAULT_DIRECTORY_PAGE_SIZE = 20;
 
     /** Forbidden response code documented by restricted operations. */
     private static final String FORBIDDEN = "403";
+
+    /** Legacy role kept during the permission transition. */
+    private static final String ADMIN_ROLE = "ADMIN";
+
+    /** Legacy management role kept during the permission transition. */
+    private static final String GESTOR_ROLE = "GESTOR";
 
     /** Logger for the lost release race; it never receives user data. */
     private static final Logger LOG = LoggerFactory.getLogger(UserController.class);
@@ -60,9 +74,16 @@ public class UserController {
     /** Use case layer this controller delegates every operation to. */
     private final UserService users;
 
-    /** @param userService use case layer this controller delegates to */
-    public UserController(UserService userService) {
+    /** Checks persisted user ownership against trusted gateway context. */
+    private final OrganizationResourceGuard organizationGuard;
+
+    /**
+     * @param userService use case layer this controller delegates to
+     * @param resourceOrganizationGuard checks persisted ownership
+     */
+    public UserController(UserService userService, OrganizationResourceGuard resourceOrganizationGuard) {
         this.users = userService;
+        this.organizationGuard = resourceOrganizationGuard;
     }
 
     /**
@@ -104,8 +125,9 @@ public class UserController {
                       SkipAccountGate.Gate.ONBOARDING, SkipAccountGate.Gate.TERMS})
     @GetMapping("/me")
     public UserMeResponse me(@AuthenticationPrincipal GatewayPrincipal p) {
+        UUID organizationId = organizationGuard.requireReadableOwnAccount(p);
         // Read at most once per request, and only if the release or the answer needs it.
-        Supplier<Boolean> linkRequired = SingletonSupplier.of(users::gitLinkRequired);
+        Supplier<Boolean> linkRequired = SingletonSupplier.of(() -> users.gitLinkRequired(organizationId));
         try {
             users.releaseOnboardingIfReady(p.id(), linkRequired);
         } catch (ObjectOptimisticLockingFailureException e) {
@@ -115,7 +137,7 @@ public class UserController {
             // Best effort: the read below must not depend on the release having worked.
             LOG.warn("ONBOARDING_RELEASE_FAILED userId={} cause={}", p.id(), e.getClass().getSimpleName());
         }
-        return users.me(p.id(), linkRequired);
+        return users.me(p.id(), organizationId, linkRequired);
     }
 
     /**
@@ -139,7 +161,8 @@ public class UserController {
     @PatchMapping("/me/onboarding")
     public void onboarding(@AuthenticationPrincipal GatewayPrincipal p,
                            @Valid @RequestBody OnboardingRequest r) {
-        users.completeOnboarding(p.id(), r.tourOk());
+        UUID organizationId = organizationGuard.requireWritableOwnAccount(p);
+        users.completeOnboarding(p.id(), organizationId, r.tourOk());
     }
 
     /**
@@ -151,6 +174,8 @@ public class UserController {
      */
     @Operation(summary = "Another person's profile, scoped to the caller's role",
                description = """
+                        `{id}` is the account id or its `public_ref`, the opaque reference that a public
+                        URL uses so that it does not carry the id.
                         What any classmate can see: name, GitHub username, and avatar. An ADMIN
                         caller additionally gets `email`, `legajo` and `account_status` — the same
                         fields the ADMIN directory exposes. A service caller with
@@ -176,18 +201,23 @@ public class UserController {
     // a second one exists, a token issued for `cursos.*` would walk into this
     // endpoint unless somebody had added this line first.
     @PreAuthorize("principal.isPerson() or hasAuthority('users.profile.read')")
+    @RequirePermission(value = "users.full-profile.read",
+            legacyRoles = {ADMIN_ROLE}, serviceScopes = {"users.profile.read"})
     public ProfileResponse profile(@AuthenticationPrincipal GatewayPrincipal p,
                                    Authentication authentication,
-                                   @PathVariable UUID id) {
+                                   @PathVariable String id) {
+        UUID target = users.resolveId(id);
+        UUID organizationId = organizationGuard.requireProfileTarget(p, target);
         boolean serviceCanReadLegajo = !p.isPerson() && authentication.getAuthorities().stream()
                 .anyMatch(authority -> "users.legajo.read".equals(authority.getAuthority()));
-        return users.profile(p.isPerson() ? p.id() : null, id, serviceCanReadLegajo);
+        return users.profile(p.isPerson() ? p.id() : null, target, serviceCanReadLegajo, organizationId);
     }
 
     /**
      * Returns GitHub author metadata to a service with the dedicated scope.
      *
      * @param id id of the account whose author metadata is requested
+     * @param p trusted gateway service caller
      * @return GitHub username and primary verified author email, when
      * available
      */
@@ -201,30 +231,73 @@ public class UserController {
     @ApiResponse(responseCode = "404", description = "`type`: `route-not-found`.")
     @GetMapping("/profile/{id}/git-author")
     @PreAuthorize("hasRole('MS') and hasAuthority('users.git-author.read')")
-    public GitAuthorResponse gitAuthor(@PathVariable UUID id) {
-        return users.gitAuthor(id);
+    @RequirePermission(value = "users.git-author.read",
+            serviceScopes = {"users.git-author.read"})
+    public GitAuthorResponse gitAuthor(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id) {
+        UUID organizationId = organizationGuard.requireProfileTarget(p, id);
+        return users.gitAuthor(id, organizationId);
     }
 
     /**
-     * Staff directory. Only active accounts, newest first.
+     * Staff directory, always paginated and optionally searched.
      * @param p the authenticated caller, used to scope a GESTOR or PROFESSOR view
-     * @return the accounts visible to the caller's role
+     * @param q an optional search term for names, e-mail, or legajo
+     * @param page zero-based page index, defaults to 0
+     * @param size page size, defaults to 20, at most 100
+     * @return one page of accounts visible to the caller's role
      */
-    @Operation(summary = "User directory (ADMIN/GESTOR/PROFESSOR)",
+    @Operation(summary = "Lists accounts visible to the caller",
                description = """
+                        Always paginated: returns a page object with `items`, `page`, `size`,
+                        `total_elements`, and `total_pages`. `page` defaults to 0 and `size` to 20.
+                        There is no unpaginated array form. `q` matches first/last name, e-mail,
+                        or legajo, case-insensitively; each item includes name, e-mail, role, and
+                        account status. `page` is zero-based and `size` is 1..100.
+                        `users.users.read` or `users.directory.read` is required; a holder of only
+                        the directory permission sees PROFESSOR and GESTOR rows. The role scope
+                        applies to every page.
+
                         ACTIVE accounts only, newest first.
 
                         ADMIN sees the complete directory. GESTOR and PROFESSOR see only
-                        PROFESSOR/GESTOR accounts, never ADMIN or STUDENT.""")
-    @ApiResponse(responseCode = OK, description = "List of active accounts.")
+                        PROFESSOR/GESTOR accounts, never ADMIN or STUDENT.
+
+                        Each row carries avatar_url, a presigned read URL valid for one hour
+                        (null without a photo): do not store or cache it.""")
+    @ApiResponse(responseCode = OK, description = "One page of visible accounts.",
+            content = @Content(schema = @Schema(implementation = UserListPageResponse.class)))
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR', 'PROFESSOR')")
-    public List<UserListItemResponse> list(@AuthenticationPrincipal GatewayPrincipal p) {
-        return users.list(p.id());
+    @RequirePermission(value = "users.directory.read", legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, "PROFESSOR"})
+    public UserListPageResponse list(@AuthenticationPrincipal GatewayPrincipal p,
+                       @RequestParam(required = false) String q,
+                       @RequestParam(required = false) Integer page,
+                       @RequestParam(required = false) Integer size) {
+        UUID organizationId = organizationGuard.requireReadableOrganization(p);
+        return users.searchDirectory(p.id(), organizationId, q,
+                page == null ? 0 : page, size == null ? DEFAULT_DIRECTORY_PAGE_SIZE : size);
     }
 
     /**
-     * Layer 1 (role) in the annotation, layer 2 (last ADMIN) in the service.
+     * Administrators a staff member can contact from the chat (DEC-57).
+     * @param p the authenticated caller, excluded from the answer
+     * @return the other active administrators of the caller's organization
+     */
+    @Operation(summary = "Administrators to contact from the staff chat (ADMIN/GESTOR/PROFESSOR)",
+               description = """
+                        ACTIVE, non-deleted ADMIN accounts of the caller's organization (platform
+                        accounts see platform administrators) except the caller, ordered by
+                        `last_names`, `first_names`, `id`. Not paginated; empty is `[]`.
+                        Only `id`, `first_names`, `last_names`. People only (DEC-57).""")
+    @ApiResponse(responseCode = OK, description = "The other active administrators, names only.")
+    @ApiResponse(responseCode = FORBIDDEN, description = "`type`: `access-denied`. A STUDENT, or a service token.")
+    @GetMapping("/admin-contacts")
+    @RequirePermission(value = "users.directory.read", legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, "PROFESSOR"})
+    public List<AdminContactResponse> adminContacts(@AuthenticationPrincipal GatewayPrincipal p) {
+        return users.adminContacts(p.id(), organizationGuard.requireReadableOrganization(p));
+    }
+
+    /**
+     * Requires the create permission; the service also protects the last ADMIN.
      * Creates only ADMIN accounts (see CreateUserRequest); GESTOR and
      * PROFESSOR come in through the whitelist.
      * @param p the authenticated ADMIN performing the creation
@@ -242,11 +315,12 @@ public class UserController {
     @ApiResponse(responseCode = OK, description = "Created. Returns the `id`.")
     @ApiResponse(responseCode = "409", description = "`type`: `duplicate-email`.")
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @RequirePermission(value = "users.users.create", legacyRoles = {ADMIN_ROLE})
     public Map<String, String> create(@AuthenticationPrincipal GatewayPrincipal p,
                                       @Valid @RequestBody CreateUserRequest r) {
+        UUID organizationId = organizationGuard.requireWritableOrganizationActor(p);
         return Map.of("id", users.create(p.id(), r.firstNames(), r.lastNames(), r.email(),
-                r.password()).toString());
+                r.password(), organizationId).toString());
     }
 
     /**
@@ -287,10 +361,11 @@ public class UserController {
     @ApiResponse(responseCode = "409", description = """
             `type`: `last-admin`. The platform cannot be left without an active ADMIN.""")
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR')")
+    @RequirePermission(value = "users.users.write", legacyRoles = {ADMIN_ROLE, GESTOR_ROLE})
     public void deactivate(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id,
                            @Valid @RequestBody AdminDeactivationRequest req) {
-        users.deactivate(p.id(), id, req);
+        UUID organizationId = organizationGuard.requireWritableTarget(p, id);
+        users.deactivate(p.id(), id, req, organizationId);
     }
 
     /**
@@ -316,9 +391,10 @@ public class UserController {
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. A GESTOR attempted to exceed the PROFESSOR/GESTOR scope.")
     @ApiResponse(responseCode = "409", description = "`type`: `last-admin`.")
     @PatchMapping("/{id}/role")
-    @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR')")
+    @RequirePermission(value = "users.roles.write", legacyRoles = {ADMIN_ROLE, GESTOR_ROLE})
     public void changeRole(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id,
                            @Valid @RequestBody RoleChangeRequest req) {
-        users.changeRole(p.id(), id, req.role());
+        UUID organizationId = organizationGuard.requireWritableTarget(p, id);
+        users.changeRole(p.id(), id, req.role(), organizationId);
     }
 }

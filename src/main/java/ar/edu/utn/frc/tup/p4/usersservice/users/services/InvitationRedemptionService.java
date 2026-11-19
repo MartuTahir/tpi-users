@@ -11,8 +11,8 @@ import java.util.UUID;
 public interface InvitationRedemptionService {
 
     /**
-     * Outcome of asking Courses whether the code matches the roster.
-     */
+ * Outcome of asking Courses whether the code matches the roster.
+ */
     enum CourseCheck {
         /** The e-mail is on the roster behind the code: the link can be redeemed. */
         MEMBER,
@@ -27,18 +27,35 @@ public interface InvitationRedemptionService {
     }
 
     /**
-     * Asks Courses about the code without opening a transaction.
-     * @param token the plaintext invitation token
-     * @param invitationCode the course code the student typed
-     * @return what the caller must do next
-     */
+ * Asks Courses about the code without opening a transaction.
+ * @param token the plaintext invitation token
+ * @param invitationCode the course code the student typed
+ * @return what the caller must do next
+ */
     CourseCheck verifyCourseCode(String token, String invitationCode);
 
     /**
-     * Consumes the token, activates the account and joins the caller's
-     * transaction, so the token and every outbox row commit together.
-     * @param token the plaintext invitation token
-     * @return the account that redeemed the link
-     */
+ * Organization-scoped version of the roster check and invitation validation.
+ * @param invitationCode the course invitation code.
+ * @param organizationId the organization identifier that scopes the operation.
+ * @param token the token presented by the caller.
+ * @return the invalid, member, or roster-unavailable course result
+ */
+    CourseCheck verifyCourseCode(String token, String invitationCode, UUID organizationId);
+
+    /**
+ * Consumes the token, activates the account and joins the caller's
+ * transaction, so the token and every outbox row commit together.
+ * @param token the plaintext invitation token
+ * @return the account that redeemed the link
+ */
     UUID redeem(String token);
+
+    /**
+ * Consumes the token only when it is bound to the selected organization.
+ * @param organizationId the organization identifier that scopes the operation.
+ * @param token the token presented by the caller.
+ * @return the redeemed account identifier
+ */
+    UUID redeem(String token, UUID organizationId);
 }

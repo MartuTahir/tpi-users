@@ -3,11 +3,14 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.config.ScopeCatalog;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserProfileDetailsRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.PublicRefCodec;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,11 +51,15 @@ import static org.mockito.Mockito.when;
 @TestPropertySource(properties = {"users.storage.access-key=test", "users.storage.secret-key=test"})
 class MiniProfileIT extends AbstractIntegrationTest {
 
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     @LocalServerPort int port;
     @Autowired UserRepository users;
+    @Autowired OrganizationRepository organizations;
     @Autowired UserProfileDetailsRepository details;
     @Autowired ObjectMapper json;
     @Autowired ScopeCatalog scopeCatalog;
+    @Autowired PublicRefCodec publicRefs;
     @MockitoBean S3Client s3;
     @MockitoBean S3Presigner presigner;
 
@@ -69,7 +76,12 @@ class MiniProfileIT extends AbstractIntegrationTest {
     }
 
     private UUID persist(String first, String last, Role role, AccountStatus status) {
-        User u = User.create(first, last, "mini-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", role, "v1");
+        return persist(TUP_ID, first, last, role, status);
+    }
+
+    private UUID persist(UUID organizationId, String first, String last, Role role, AccountStatus status) {
+        User u = User.createForOrganization(organizationId, first, last,
+                "mini-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", role, "v1");
         u.setLegajo("L" + UUID.randomUUID().toString().substring(0, 12));
         u.forceStatusForTest(status);
         u.completeOnboarding(true);
@@ -106,11 +118,37 @@ class MiniProfileIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void the_card_opens_by_the_public_ref_and_by_the_id_alike() throws Exception {
+        HttpResponse<String> byRef = asPersonByRef(student, "STUDENT", publicRefs.encode(target));
+        HttpResponse<String> byId = asPerson(student, "STUDENT", target);
+
+        assertThat(byRef.statusCode()).isEqualTo(200);
+        JsonNode card = json.readTree(byRef.body());
+        assertThat(card.get("id").asText()).isEqualTo(target.toString());
+        assertThat(card.get("public_ref").asText()).isEqualTo(publicRefs.encode(target)).hasSize(22);
+        assertThat(byRef.body()).isEqualTo(byId.body());
+    }
+
+    @Test
+    void a_reference_that_stands_for_no_account_answers_the_same_404_as_a_missing_id() throws Exception {
+        List<HttpResponse<String>> answers = List.of(
+                asPerson(student, "STUDENT", UUID.randomUUID()),
+                asPersonByRef(student, "STUDENT", publicRefs.encode(UUID.randomUUID())),
+                asPersonByRef(student, "STUDENT", "AAAAAAAAAAAAAAAAAAAAAA"),
+                asPersonByRef(student, "STUDENT", "not-a-reference"));
+
+        for (HttpResponse<String> r : answers) {
+            assertThat(r.statusCode()).isEqualTo(404);
+            assertThat(json.readTree(r.body()).get("type").asText()).endsWith("/errors/route-not-found");
+        }
+    }
+
+    @Test
     void the_card_carries_only_the_display_fields_whoever_asks() throws Exception {
         UUID admin = persist("Root", "Admin", Role.ADMIN, AccountStatus.ACTIVE);
         // The e-mail flag is on, so a leak would show up as an extra key.
         details.saveAndFlush(UserProfileDetailsFixtures.complete(target));
-        List<String> expected = List.of("id", "first_names", "last_names", "github_username",
+        List<String> expected = List.of("id", "public_ref", "first_names", "last_names", "github_username",
                 "avatar_url", "banner_url", "description", "country", "city", "time_zone",
                 "workplace", "social_links");
 
@@ -175,8 +213,9 @@ class MiniProfileIT extends AbstractIntegrationTest {
             assertThat(json.readTree(r.body()).get("type").asText()).endsWith("/errors/route-not-found");
         }
         // Same problem body for the three: the response must not say which one it was.
-        // timestamp is cut to the second, so a slow first request can straddle a tick.
-        assertThat(answers.stream().map(r -> r.body().replaceAll("\"(instance|detail|timestamp)\":\"[^\"]*\"", "")).distinct())
+        // Request-specific fields are removed so all cross-organization misses remain indistinguishable.
+        assertThat(answers.stream().map(r -> r.body()
+                .replaceAll("\"(instance|detail|timestamp)\":\"[^\"]*\"", "")).distinct())
                 .hasSize(1);
     }
 
@@ -208,11 +247,57 @@ class MiniProfileIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void batch_mini_profiles_only_find_accounts_of_the_callers_organization() throws Exception {
+        Organization other = organizations.saveAndFlush(
+                Organization.create("mini-org-" + UUID.randomUUID().toString().substring(0, 8), "Mini B"));
+        UUID foreign = persist(other.getId(), "Bea", "Otra", Role.STUDENT, AccountStatus.ACTIVE);
+        UUID foreignCaller = persist(other.getId(), "Leo", "Otra", Role.STUDENT, AccountStatus.ACTIVE);
+        String body = idsBody(List.of(target, foreign));
+
+        JsonNode tupPerson = json.readTree(postAsPerson(student, body).body());
+        JsonNode otherPerson = json.readTree(postAsPerson(foreignCaller, other.getId(), body).body());
+        JsonNode tupService = json.readTree(postAsService("users.profile.mini.read", body).body());
+        HttpResponse<String> assertedService =
+                postAsService("users.profile.mini.read", "?organization_id=" + other.getId(), body);
+        HttpResponse<String> wrongContext = postAsPerson(foreignCaller, TUP_ID, body);
+
+        assertThat(tupPerson.get(0).get("found").asBoolean()).isTrue();
+        assertThat(tupPerson.get(1).get("found").asBoolean()).isFalse();
+        assertThat(fields(tupPerson.get(1))).containsExactlyInAnyOrder("id", "found");
+        assertThat(otherPerson.get(0).get("found").asBoolean()).isFalse();
+        assertThat(otherPerson.get(1).get("found").asBoolean()).isTrue();
+        assertThat(tupService.get(0).get("found").asBoolean()).isTrue();
+        assertThat(tupService.get(1).get("found").asBoolean()).isFalse();
+        assertThat(assertedService.statusCode()).isEqualTo(200);
+        JsonNode asserted = json.readTree(assertedService.body());
+        assertThat(asserted.get(0).get("found").asBoolean()).isFalse();
+        assertThat(asserted.get(1).get("found").asBoolean()).isTrue();
+        assertProblem(wrongContext, 404, "route-not-found");
+    }
+
+    @Test
+    void batch_mini_profiles_from_a_service_without_organization_are_rejected_not_scoped_to_tup() throws Exception {
+        assertProblem(postAsService("users.profile.mini.read", "", idsBody(List.of(target))), 403,
+                "organization-required");
+    }
+
+    @Test
+    void the_single_card_from_a_service_without_organization_is_rejected_not_scoped_to_tup() throws Exception {
+        HttpResponse<String> response = send(HttpRequest.newBuilder()
+                .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                .header(IdentityHeaders.SERVICE_ID, "courses-service")
+                .header(IdentityHeaders.SERVICE_SCOPES, "users.profile.read"), target);
+
+        assertProblem(response, 403, "organization-required");
+    }
+
+    @Test
     void the_batch_scope_alone_opens_neither_the_single_card_nor_the_full_profile() throws Exception {
         HttpResponse<String> singleCard = asService("users.profile.mini.read", target);
         HttpResponse<String> fullProfile = HttpClient.newHttpClient().send(HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
                 .header(IdentityHeaders.SERVICE_ID, "courses-service")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.SERVICE_SCOPES, "users.profile.mini.read")
                 .uri(URI.create("http://localhost:" + port + "/api/users/profile/" + target))
                 .GET().build(), HttpResponse.BodyHandlers.ofString());
@@ -297,6 +382,7 @@ class MiniProfileIT extends AbstractIntegrationTest {
                 HttpRequest.newBuilder().uri(URI.create("http://localhost:" + port + "/api/users/profile/" + target))
                         .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                         .header(IdentityHeaders.USER_ID, student.toString())
+                        .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                         .header(IdentityHeaders.USER_ROLES, "STUDENT").GET().build(),
                 HttpResponse.BodyHandlers.ofString());
 
@@ -307,17 +393,27 @@ class MiniProfileIT extends AbstractIntegrationTest {
         return send(HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, caller.toString())
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.USER_ROLES, role), id);
+    }
+
+    private HttpResponse<String> asPersonByRef(UUID caller, String role, String ref) throws IOException, InterruptedException {
+        return send(HttpRequest.newBuilder()
+                .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                .header(IdentityHeaders.USER_ID, caller.toString())
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
+                .header(IdentityHeaders.USER_ROLES, role), ref);
     }
 
     private HttpResponse<String> asService(String scopes, UUID id) throws IOException, InterruptedException {
         return send(HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
                 .header(IdentityHeaders.SERVICE_ID, "courses-service")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.SERVICE_SCOPES, scopes), id);
     }
 
-    private HttpResponse<String> send(HttpRequest.Builder builder, UUID id) throws IOException, InterruptedException {
+    private HttpResponse<String> send(HttpRequest.Builder builder, Object id) throws IOException, InterruptedException {
         return HttpClient.newHttpClient().send(
                 builder.uri(URI.create("http://localhost:" + port + "/api/users/profile/" + id + "/mini"))
                 .GET().build(),
@@ -325,23 +421,40 @@ class MiniProfileIT extends AbstractIntegrationTest {
     }
 
     private HttpResponse<String> postAsPerson(UUID caller, String body) throws IOException, InterruptedException {
+        return postAsPerson(caller, TUP_ID, body);
+    }
+
+    // The gateway always injects the person's organization context.
+    private HttpResponse<String> postAsPerson(UUID caller, UUID organizationId, String body)
+            throws IOException, InterruptedException {
         return sendPost(HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, caller.toString())
-                .header(IdentityHeaders.USER_ROLES, "STUDENT"), body);
+                .header(IdentityHeaders.ORGANIZATION_ID, organizationId.toString())
+                .header(IdentityHeaders.USER_ROLES, "STUDENT"), "", body);
     }
 
     private HttpResponse<String> postAsService(String scopes, String body) throws IOException, InterruptedException {
-        return sendPost(HttpRequest.newBuilder()
-                .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
-                .header(IdentityHeaders.SERVICE_ID, "courses-service")
-                .header(IdentityHeaders.SERVICE_SCOPES, scopes), body);
+        return postAsService(scopes, "?organization_id=" + TUP_ID, body);
     }
 
-    private HttpResponse<String> sendPost(HttpRequest.Builder builder, String body)
+    private HttpResponse<String> postAsService(String scopes, String query, String body)
+            throws IOException, InterruptedException {
+        // The signed header carries the organization the query asserts; no query means no organization at all.
+        HttpRequest.Builder builder = HttpRequest.newBuilder()
+                .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                .header(IdentityHeaders.SERVICE_ID, "courses-service")
+                .header(IdentityHeaders.SERVICE_SCOPES, scopes);
+        if (query.startsWith("?organization_id=")) {
+            builder.header(IdentityHeaders.ORGANIZATION_ID, query.substring("?organization_id=".length()));
+        }
+        return sendPost(builder, query, body);
+    }
+
+    private HttpResponse<String> sendPost(HttpRequest.Builder builder, String query, String body)
             throws IOException, InterruptedException {
         return HttpClient.newHttpClient().send(
-                builder.uri(URI.create("http://localhost:" + port + "/api/users/profile/mini/by-ids"))
+                builder.uri(URI.create("http://localhost:" + port + "/api/users/profile/mini/by-ids" + query))
                         .header("Content-Type", "application/json")
                         .POST(HttpRequest.BodyPublishers.ofString(body)).build(),
                 HttpResponse.BodyHandlers.ofString());

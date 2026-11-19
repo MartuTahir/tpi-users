@@ -23,6 +23,9 @@ public final class GarageFixture {
             api_bind_addr="[::]:3903"
             """;
 
+    /** Seconds to wait for the RPC server of a freshly started node. */
+    private static final int RPC_ATTEMPTS = 30;
+
     private final GenericContainer<?> container;
     private final String accessKey;
     private final String secretKey;
@@ -56,7 +59,7 @@ public final class GarageFixture {
             if (nodeId == null) {
                 throw new IllegalStateException("Garage did not report its node id");
             }
-            run(garage, "layout", "assign", "-z", "tpi", "-c", "1G", nodeId);
+            runWhenRpcIsUp(garage, "layout", "assign", "-z", "tpi", "-c", "1G", nodeId);
             run(garage, "layout", "apply", "--version", "1");
             run(garage, "bucket", "create", bucket);
             String key = run(garage, "key", "create", "users-service");
@@ -77,6 +80,27 @@ public final class GarageFixture {
 
     public String secretKey() {
         return secretKey;
+    }
+
+    /**
+     * Executes a Garage CLI command that talks to the node over RPC. `node id` answers as soon as
+     * the process is up, but the RPC server can still be starting: the first call may find no one
+     * listening, so it is retried for a few seconds.
+     */
+    private static void runWhenRpcIsUp(GenericContainer<?> container, String... args)
+            throws IOException, InterruptedException {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                run(container, args);
+                return;
+            } catch (IllegalStateException e) {
+                boolean notReady = e.getMessage() != null && e.getMessage().contains("Unable to connect");
+                if (!notReady || attempt >= RPC_ATTEMPTS) {
+                    throw e;
+                }
+                Thread.sleep(1000);
+            }
+        }
     }
 
     /** Executes a Garage CLI command. */

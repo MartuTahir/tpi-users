@@ -34,6 +34,11 @@ public class StaffInvitation extends BaseAuditableEntity {
     @JdbcTypeCode(SqlTypes.CHAR)
     private UUID whitelistEntryId;
 
+    /** Organization context copied from the authorized address. */
+    @Column(name = "organization_id", columnDefinition = UUID_COLUMN_DEFINITION)
+    @JdbcTypeCode(SqlTypes.CHAR)
+    private UUID organizationId;
+
     /** Stores the purpose value. */
     @Column(nullable = false, length = ROLE_MAX_LENGTH)
     private String purpose = "STAFF";
@@ -112,6 +117,7 @@ public class StaffInvitation extends BaseAuditableEntity {
         StaffInvitation invitation = new StaffInvitation();
         invitation.setId(UUID.randomUUID());
         invitation.whitelistEntryId = whitelistEntry.getId();
+        invitation.organizationId = whitelistEntry.getOrganizationId();
         invitation.email = whitelistEntry.getEmail();
         invitation.role = whitelistEntry.getRole();
         invitation.inviterId = inviterId;
@@ -242,6 +248,14 @@ public class StaffInvitation extends BaseAuditableEntity {
     public UUID getWhitelistEntryId() {
         return whitelistEntryId;
     }
+
+    /**
+     * Returns the organization of the authorized address.
+     * @return the organization identifier of the invitation
+     */
+    public UUID getOrganizationId() {
+        return organizationId;
+    }
     /**
      * Performs the getEmail operation.
      * This implementation preserves the contract for subclasses.
@@ -313,5 +327,23 @@ public class StaffInvitation extends BaseAuditableEntity {
      */
     public Instant getExpiresAt() {
         return expiresAt;
+    }
+
+    /**
+     * Returns when the invitation was accepted.
+     *
+     * @return the acceptance instant, or {@code null} while it is pending
+     */
+    public Instant getAcceptedAt() {
+        return acceptedAt;
+    }
+
+    /**
+     * Returns when the invitation was revoked.
+     *
+     * @return the revocation instant, or {@code null} while it is not revoked
+     */
+    public Instant getRevokedAt() {
+        return revokedAt;
     }
 }

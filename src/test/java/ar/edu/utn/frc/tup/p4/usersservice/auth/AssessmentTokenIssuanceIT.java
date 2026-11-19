@@ -188,6 +188,38 @@ class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void aRevocationIsReportedOnTheAuditTopicWithTheServiceAndTheAttemptButNoToken() throws Exception {
+        UUID attempt = UUID.randomUUID();
+        assertProblem(revoke(UNAUTHORIZED_CLIENT, "users.assessment.issue", attempt.toString()),
+                403, "access-denied");
+        // A refused revocation changes nothing, so it reports nothing.
+        assertThat(countOutboxEvents(attempt, "ASSESSMENT_TOKEN_REVOKED")).isZero();
+
+        assertThat(revoke(AUTHORIZED_CLIENT, "users.assessment.issue", attempt.toString()).statusCode())
+                .isEqualTo(204);
+
+        assertThat(countOutboxEvents(attempt, "ASSESSMENT_TOKEN_REVOKED", AUDIT_TOPIC)).isEqualTo(1);
+        assertThat(countOutboxEvents(attempt, "ASSESSMENT_TOKEN_REVOKED", USERS_TOPIC)).isZero();
+        JsonNode payload = outboxPayload(findOutboxEvent(attempt, "ASSESSMENT_TOKEN_REVOKED", AUDIT_TOPIC));
+        assertThat(payload.get("client_id").asText()).isEqualTo(AUTHORIZED_CLIENT);
+        assertThat(payload.get("attempt_id").asText()).isEqualTo(attempt.toString());
+        assertThat(payload.fieldNames()).toIterable()
+                .containsExactlyInAnyOrder("client_id", "attempt_id", "occurred_at");
+    }
+
+    @Test
+    void aRevocationWithoutOrganizationIsRefusedAndLeavesTheAttemptAlive() throws Exception {
+        UUID attempt = UUID.randomUUID();
+        redis.opsForValue().set(AssessmentRevocationStore.key(attempt), "1");
+
+        assertProblem(revoke(AUTHORIZED_CLIENT, "users.assessment.issue", attempt.toString(), null),
+                403, "organization-required");
+
+        assertThat(redis.hasKey(AssessmentRevocationStore.key(attempt))).isTrue();
+        assertThat(countOutboxEvents(attempt, "ASSESSMENT_TOKEN_REVOKED")).isZero();
+    }
+
+    @Test
     void revokeIsIdempotentAndUsesTheIssuanceAuthorization() throws Exception {
         Instant expiresAt = Instant.now().plusSeconds(600).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
         assertThat(request(AUTHORIZED_CLIENT, "users.assessment.issue", body(expiresAt)).statusCode())
@@ -335,6 +367,11 @@ class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
     }
 
     private HttpResponse<String> revoke(String serviceId, String scopes, String attemptId) throws Exception {
+        return revoke(serviceId, scopes, attemptId, "00000000-0000-4000-8000-000000000001");
+    }
+
+    private HttpResponse<String> revoke(String serviceId, String scopes, String attemptId, String organizationId)
+            throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder()
                 .uri(URI.create("http://localhost:" + port + "/api/users/auth/assessment-tokens/" + attemptId))
                 .header("Authorization", "Bearer " + AUTHORIZATION_MARKER)
@@ -348,6 +385,9 @@ class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
                 request.header("X-Principal-Type", "service").header("X-Service-Id", serviceId);
                 if (!scopes.isBlank()) {
                     request.header("X-Service-Scopes", scopes);
+                }
+                if (organizationId != null) {
+                    request.header("X-Organization-Id", organizationId);
                 }
             }
         }

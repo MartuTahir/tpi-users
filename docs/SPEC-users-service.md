@@ -804,7 +804,7 @@ Son **tres gates independientes**, se evalúan en orden y cada uno tiene su prop
 
 | Orden | Gate | Condición de bloqueo | Respuesta | Rutas exentas |
 |---|---|---|---|---|
-| 1 | **Estado** | `estado_cuenta != ACTIVE` | `403` · `type: pending-account`, con `account_status` en el cuerpo | `GET /api/users/me` |
+| 1 | **Estado** | `estado_cuenta != ACTIVE` | `403` · `type: pending-account`, con `account_status` en el cuerpo; `type: account-suspended` si la cuenta está `SUSPENDED` | `GET /api/users/me` |
 | 2 | **Password** | `debe_cambiar_password == true` | `403` · `type: password-change-required` | `POST /api/users/auth/password/change`, `GET /api/users/me` |
 | 3 | **Onboarding** | `primer_login == true` | `403` · `type: onboarding-pending` | `PATCH /api/users/me/onboarding`, `GET /api/users/me` |
 
@@ -1476,6 +1476,8 @@ public class AuthController { … }
 | `GET /api/users/me` | `users/` | autenticado | **exento de los 3** |
 | `PATCH /api/users/me/onboarding` | `users/` | autenticado | exento de ONBOARDING |
 | `GET /api/users` | `users/` | `hasAnyRole('ADMIN', 'GESTOR', 'PROFESSOR')` | los 3 · **DEC-49** · GESTOR y PROFESSOR ven **solo PROFESSOR/GESTOR** (capa 2) |
+| `GET /api/users/admin-contacts` | `users/` | `hasAnyRole('ADMIN', 'GESTOR', 'PROFESSOR')`, people only | the 3 gates · **DEC-57** · active ADMINs except the caller, names only (contract below) |
+| `GET /api/users/admin/stats` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · counts only for the global dashboard (issue #196): users by role and status, signups per ISO week, active users (24 h/7 d/30 d, at least one recorded successful login), authenticator-app percentage (withheld with `two_factor_status: INSUFFICIENT_SAMPLE` below 10 ACTIVE accounts) · GESTOR also sees the ADMIN and STUDENT counts: intentional, the dashboard issue asks for ADMIN and GESTOR and the data is aggregate only (the DEC-49 layer-2 limit applies to people, not to counts) |
 | `POST /api/users` | `users/` | `hasRole('ADMIN')` | los 3 |
 | `DELETE /api/users/{id}` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · el GESTOR solo puede dar de baja PROFESSOR/GESTOR, nunca a si mismo (capa 2) |
 | `PATCH /api/users/{id}/role` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · el GESTOR no puede otorgar/tocar el rol ADMIN ni tocar STUDENT (capa 2) |
@@ -1499,9 +1501,10 @@ public class AuthController { … }
 `GET /api/users/profile/{id}`. The additional `users.legajo.read` authority
 controls only the `legajo` field in that profile: without it, the field is
 `null`; with it, a service caller receives `legajo`, while `email` and
-`account_status` remain `null`. ADMIN keeps the existing three-field projection;
-PROFESSOR and GESTOR still receive none of those fields. The new scope must be
-registered in `tpi-system-compose` and the service client re-seeded before a
+`account_status`, `role` and `created_at` remain `null`. ADMIN receives the
+five-field projection (`email`, `legajo`, `account_status`, `role`,
+`created_at`); PROFESSOR and GESTOR still receive none of those fields. The new
+scope must be registered in `tpi-system-compose` and the service client re-seeded before a
 consumer can request it.
 
 **Batch mini profiles (#171):** `POST /api/users/profile/mini/by-ids` accepts
@@ -1511,10 +1514,39 @@ That scope does not grant `GET /api/users/profile/{id}` or the single mini-profi
 route. The response is an array with one row per distinct id in first-appearance
 order. Found rows always contain `id`, `found`, `first_names`, `last_names`,
 `github_username` and `avatar_url`; optional values are explicit `null`s.
-Missing, soft-deleted and non-`ACTIVE` accounts all return only `id` and
-`found: false`. The endpoint reads all users in one query, and avatar URLs are
+Missing, soft-deleted and non-`ACTIVE` accounts, and accounts of another
+organization, all return only `id` and `found: false`. A person reads in its
+gateway organization context; a service names its organization with
+`?organization_id=` (P9) and is rejected with `403 access-denied` without it.
+The endpoint reads all users in one query, and avatar URLs are
 locally presigned for one hour. Register the new scope in `tpi-system-compose`
 and re-seed each approved service client before consumers request it.
+
+**Admin contacts for the staff chat (DEC-57, Taiga #11858 / #12213):** the
+frontend's chat desk lets a PROFESSOR (or an ADMIN) open a support conversation
+with an administrator, so it needs the list of administrators. It used to read
+`GET /api/users` and keep the `ADMIN` rows, which DEC-49 never returns to a
+PROFESSOR or a GESTOR: the panel came back empty (and a pre-2.0.0 build answered
+403). `GET /api/users/admin-contacts` is the dedicated read for that panel.
+
+- **Who:** a signed-in person with role `ADMIN`, `GESTOR` or `PROFESSOR` (the
+  roles `notifications-service` already treats as staff for a STAFF room). A
+  STUDENT gets `403 access-denied`; a service token gets `403 access-denied`
+  too, because nothing server-side needs this list (`notifications-service`
+  validates a recipient by id through `users.identity.lookup`).
+- **Rows:** every `ACTIVE`, non-deleted `ADMIN` account except the caller,
+  ordered by `last_names`, `first_names`, `id`. Not paginated: the set is a
+  handful of accounts, and an empty result is `200 []`.
+- **Fields:** `id`, `first_names`, `last_names`, in `snake_case`. Nothing else:
+  no `email`, `legajo`, `role` (always `ADMIN`), `account_status` or dates. It is
+  the same minimum the mini profile shows (`docs/SPEC-user-mini-profile.md`),
+  minus the avatar, which the mini profile already serves on demand.
+- **Permissions model:** the route maps to `users.users.read`
+  (`docs/SPEC-roles-to-permissions.md` on `feature/permissions`, appendix A), which the starter packs
+  already grant to PROFESSOR, GESTOR and ADMIN. No new permission, scope or
+  `tpi-system-compose` change. "ADMIN rows only, never the caller" is a
+  resource rule (capa 2) and stays when capa 1 moves from roles to permissions.
+- **Gateway:** none. The route lives under the allowlisted `/api/users/**`.
 
 **Service directory (#141):** four service-to-service endpoints so `notifications-service`
 can read user data without projecting Kafka events (the first three for its chat module,
@@ -1550,8 +1582,16 @@ the fourth for the DEC-T15 Terms and Conditions mass-notification fan-out). All 
   from `tpi-system-compose`, whose registry only accepts dotted scope names. Before a consumer
   can request them they must be offered by `users-service` in the registry,
   `notifications-service` must declare them in `needs`, and its service client must be seeded
-  (`seed-service-client-v2.sh`) - `users.directory.active-ids` still needs this registration step
-  in `tpi-system-compose`, same as the three it joins.
+  (`seed-service-client-v2.sh`). `users.directory.active-ids` is already offered and declared in the
+  `tpi-system-compose` registry; what is left per environment is to run the seed, which rotates the
+  client secret, and to update `NOTIFICATIONS_CLIENT_SECRET` in the same deployment.
+- **`USER_UPSERTED` (`users.events`):** the directory copy of `tpi-notifications` is rebuilt from
+  `active-ids` + `by-ids` and then kept current by this event. It carries the full state
+  (`user_id`, `first_names`, `last_names`, `role`, `account_status`), is keyed by `user_id` and is
+  written to the outbox in the transaction of the change. It is published when a STUDENT, PROFESSOR
+  or GESTOR becomes `ACTIVE`, when the role changes and when the account is deactivated; never for
+  an ADMIN, so a role change that makes an account ADMIN leaves the consumer's copy stale until its
+  next reconciliation. The contract is in `KAFKA-EVENT-CONTRACTS.md`.
 - **Not measured yet:** the search query has no latency figure with realistic volume; the
   word-prefix match inside a name cannot use an index.
 
@@ -1605,6 +1645,7 @@ the existing profile access rule.
 | Un PROFESSOR pasó la capa 1 en `PATCH /api/users/{id}/role`, pero ¿no está dejando la plataforma sin ningún ADMIN? | `UserService.validarNoUltimoAdmin()` |
 | Un token con `scope: users.profile.read` pasó la capa 1, pero intenta escribir | rechazo en el caso de uso |
 | Un ADMIN intenta darse de baja a sí mismo | `UserService.deactivate()` compara solicitante vs objetivo |
+| A PROFESSOR passed capa 1 on `GET /api/users/admin-contacts`: it only gets active ADMINs, never itself, names only (**DEC-57**) | the admin-contacts use case |
 
 ### 15.3 Por qué `@PreAuthorize` y no `@RolesAllowed`
 
@@ -1753,6 +1794,12 @@ La aceptación de Términos y Condiciones es **obligatoria en el alta** y es **c
 
 El **texto** de los T&C (que debe cubrir los cuatro puntos de `RF-NFR-09`) es contenido, no código — **`TODO-14`**: quién lo redacta y dónde se sirve no está definido en ningún documento.
 
+### Staff invitation registration contract
+
+For staff invitations, the unauthenticated `GET /api/users/public/legal/terms` endpoint returns HTTP 200 with `{ "version": "<current version>", "texto": "<Markdown text>" }`. The text is loaded from `legal/terms-<version>.md`; the endpoint has no locale query parameter and does not return sections. Keep the visibly marked DEC-31 mock in place until the product/legal owner supplies approved wording; Users does not own that content.
+
+The separate staff invitation endpoint, `POST /api/users/public/staff-invitations/register`, requires `token`, `first_names`, `last_names`, `password`, `password_confirmation`, `terms_version`, and `organization_slug`. This DTO has no acceptance boolean: the frontend presents the terms and collects acceptance in the UI, then sends the returned `version` as `terms_version`. Users requires a nonblank version equal to the current version, returns `400 validation` for a missing or stale version, and stores the accepted version with the account. The frontend can render the mock and allow acceptance without a backend legal-text change.
+
 ---
 
 ## 17. Convenciones de código y errores
@@ -1891,6 +1938,7 @@ de compatibilidad; si llegan ambos, prevalece `entity_id`.
 | **DEC-54** | A STUDENT's GitHub account can be linked only when its verified primary e-mail equals the account e-mail (trim + case-insensitive); other roles and existing links are unaffected, and `users.git-providers.require-email-match=false` turns it off. | See §18.5. |
 | **DEC-55** | Accept the documented enumeration behavior of `POST /auth/password/reset/secondary` and the documented absence of a Google ID-token nonce. The secondary reset distinguishes a verified backup from no verified backup and returns its masked address; Google tokens can be replayed until `exp`. | Explicitly accepted in `docs/SPEC-secondary-email-and-google.md`; see §18.6. |
 | **DEC-56** | **Dispositivos de confianza.** Tras el 2FA el usuario puede recordar el navegador (cookie HttpOnly `fu_td_<id>` por usuario, rotada en cada uso, 10 d deslizantes, reuso = robo y revocación total). Siempre se pide contraseña; baja de ADMIN y código de emergencia fuerzan 2FA. Tope por usuario definido por el ADMIN en Backoffice (0–10, default 5, 0 apaga la función). Sin mails ni notificaciones: solo auditoría por eventos. **Revierte** «2FA obligatorio en cada login, sin dispositivos de confianza» (§12.2) | `docs/SPEC-trusted-devices.md`. `TrustedDeviceIT`, `RedisTrustedDeviceStoreIT` |
+| **DEC-57** | **Staff reads the administrators for the chat through a dedicated person endpoint, not through the directory.** `GET /api/users/admin-contacts`: ADMIN, GESTOR and PROFESSOR (people only) get the active ADMINs except themselves, with `id`, `first_names` and `last_names` only; STUDENT and service tokens get 403. Rejected: widening `GET /api/users` (it would undo DEC-49 and hand every PROFESSOR the ADMINs' `email` and `legajo`, more than the mini profile shows, DEC-38), and a service-to-service endpoint like #141 (the consumer is the browser, not `notifications-service`). Capa 1 maps to the existing `users.users.read`, so it needs no new permission and no compose change; the row rule stays as capa 2 under the permissions model | §14.2, §15.2. Taiga #11858 / #12213 |
 
 > ✅ **El riesgo de secuencia de `DEC-07` está neutralizado por `DEC-19`.** El claim `iss` no aparece en el contrato de token de ningún manifiesto, así que había que emitirlo **antes** de que el Gateway lo validara, o el sistema entero devolvía 401. Con `DEC-19` el Gateway arranca con esa validación **apagada** y se enciende con una variable de entorno. Para `users-service` eso significa: **emitir `iss` desde el primer commit, sin coordinar con nadie** — es un claim aditivo que nadie valida todavía. El paso de encendido es del Gateway (`SPEC-api-gateway.md` §9.1.0).
 
@@ -1945,7 +1993,7 @@ El caso "a" del Gateway §02 (reenviar el JWT de persona) es válido en general,
 
 **Por qué es la decisión correcta y no una concesión al anexo:**
 
-- **Es un perfil, no un dato sensible.** Devuelve `first_names`, `last_names`, `avatar_ref`, `github_username` — lo que cualquier compañero de curso ve en una pantalla. No devuelve `email`, ni `legajo`, ni `account_status`, ni nada de `auth/`. Si devolviera eso, la respuesta sería no.
+- **Es un perfil, no un dato sensible.** Devuelve `first_names`, `last_names`, `avatar_ref`, `github_username` — lo que cualquier compañero de curso ve en una pantalla. A PROFESSOR, GESTOR y a los servicios no les devuelve `email`, ni `account_status`, ni `role`, ni `created_at`, ni nada de `auth/`; `legajo` solo llega a un servicio con `users.legajo.read`. Si devolviera eso a cualquiera, la respuesta sería no. La única excepción es ADMIN, que recibe además `email`, `legajo`, `account_status`, `role` y `created_at`: son los mismos datos que ya ve en el directorio.
 - **Obligar a token de servicio empeora la trazabilidad.** El flujo del anexo (Cursos reenvía el token del profesor) deja registrado **qué persona** miró ese perfil. Forzando token de servicio, el log dice "cursos-service" y se pierde quién fue — que es justo lo que `on_behalf_of` intentaba recuperar, y que con `DEC-10` ya solo vive en los logs del Gateway.
 - **Menos secretos en circulación.** Si cada lectura de perfil necesitara token de servicio, cada micro que muestre un nombre necesita `clientId`+`clientSecret`. Reenviar el token de la persona que ya está en la request no agrega ninguna credencial nueva.
 
@@ -2330,7 +2378,7 @@ exposes only `user_id`, `github_username`, and `author_email` to a service holdi
 
 ### 18.4 Assessment token issuance · `DEC-52`
 
-`POST /api/users/auth/assessment-tokens` is private and accepts only an authenticated service principal with the `users.assessment.issue` authority. The service client must also have the persisted `assessment` token-type grant in `service_client_token_types`; no client receives that grant by default. The endpoint uses the authenticated `X-Service-Id` identity and never accepts a caller identity in its body. `users.assessment.issue` is an ordinary service scope and can also be issued by `/api/users/public/auth/token` when it is in the client's allowlist and the scope catalog. `DELETE /api/users/auth/assessment-tokens/{attempt_id}` uses the same service principal, authority, and persisted token-type grant and returns `204` whether the marker existed or not.
+`POST /api/users/auth/assessment-tokens` is private and accepts only an authenticated service principal with the `users.assessment.issue` authority. The service client must also have the persisted `assessment` token-type grant in `service_client_token_types`; no client receives that grant by default. The endpoint uses the authenticated `X-Service-Id` identity and never accepts a caller identity in its body. `users.assessment.issue` is an ordinary service scope and can also be issued by `/api/users/public/auth/token` when it is in the client's allowlist and the scope catalog. `DELETE /api/users/auth/assessment-tokens/{attempt_id}` uses the same service principal, authority, and persisted token-type grant and returns `204` whether the marker existed or not. The caller must also carry a gateway-verified `X-Organization-Id` (an organization-scoped service token): the audit event is filed under it, and a call without it is refused with `403 organization-required` before anything changes. There is no default organization.
 
 The request and response use the HTTP `snake_case` convention from §17.6. The practical-challenge adapter must send these field names and read the response names exactly as shown:
 

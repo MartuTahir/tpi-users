@@ -1,0 +1,112 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
+
+/**
+ * The permission codes this service declares and enforces. Each one stands
+ * for what a role could do on an endpoint before roles became labels.
+ */
+public final class UsersPermissions {
+
+    /** List and manage every account of the organization. */
+    public static final String USERS_READ = "users.users.read";
+
+    /** Look up staff and read public profiles, without account administration. */
+    public static final String DIRECTORY_READ = "users.directory.read";
+
+    /** Read name, email and student number of a student of a cohort the caller teaches. */
+    public static final String COHORT_STUDENT_PROFILE_READ = "users.cohort-student-profile.read";
+
+    /** Deactivate people. */
+    public static final String USERS_WRITE = "users.users.write";
+
+    /** Create people. */
+    public static final String USERS_CREATE = "users.users.create";
+
+    /** Change someone's role label. */
+    public static final String ROLES_WRITE = "users.roles.write";
+
+    /** Read the whitelist. */
+    public static final String WHITELIST_READ = "users.whitelist.read";
+
+    /** Add to and remove from the whitelist. */
+    public static final String WHITELIST_WRITE = "users.whitelist.write";
+
+    /** Ask for someone to be whitelisted. */
+    public static final String WHITELIST_REQUESTS_WRITE = "users.whitelist-requests.write";
+
+    /** Read whitelist requests. */
+    public static final String WHITELIST_REQUESTS_READ = "users.whitelist-requests.read";
+
+    /** Approve or reject whitelist requests. */
+    public static final String WHITELIST_REQUESTS_RESOLVE = "users.whitelist-requests.resolve";
+
+    /** Revoke and resend staff invitations. */
+    public static final String STAFF_INVITATIONS_WRITE = "users.staff-invitations.write";
+
+    /** Revoke invitations. */
+    public static final String INVITATIONS_WRITE = "users.invitations.write";
+
+    /** Read another person's access history. */
+    public static final String ACCESS_HISTORY_READ = "users.access-history.read";
+
+    /** Read the audit trail. */
+    public static final String AUDIT_READ = "users.audit.read";
+
+    /** Read the aggregate user statistics of the own organization. */
+    public static final String STATS_READ = "users.stats.read";
+
+    /** Read the settings of the own organization. */
+    public static final String ORGANIZATION_READ = "users.organization.read";
+
+    /** Edit the settings of the own organization. */
+    public static final String ORGANIZATION_WRITE = "users.organization.write";
+
+    /** See packs. */
+    public static final String PACK_READ = "users.pack.read";
+
+    /** Build and edit the packs of the organization. */
+    public static final String PACK_WRITE = "users.pack.write";
+
+    /** See the packs, extras and denials of a person. */
+    public static final String ACCESS_READ = "users.access.read";
+
+    /** Assign packs and add or remove extras and denials. */
+    public static final String ACCESS_WRITE = "users.access.write";
+
+    /** See the packs and denials of a platform account (platform). */
+    public static final String PLATFORM_ACCESS_READ = "platform.access.read";
+
+    /** Assign packs and add or remove permissions of a platform account (platform). */
+    public static final String PLATFORM_ACCESS_WRITE = "platform.access.write";
+
+    /** Build and edit custom permission packs for the platform. */
+    public static final String PLATFORM_PACK_WRITE = "platform.pack.write";
+
+    /** List platform accounts. */
+    public static final String PLATFORM_ACCOUNT_READ = "platform.account.read";
+
+    /** Create, suspend and reactivate platform accounts. */
+    public static final String PLATFORM_ACCOUNT_WRITE = "platform.account.write";
+
+    /** Create organizations (platform). */
+    public static final String PLATFORM_ORGANIZATION_WRITE = "platform.organization.write";
+
+    /** Read organizations (platform). */
+    public static final String PLATFORM_ORGANIZATION_READ = "platform.organization.read";
+
+    /** Suspend and reactivate organizations (platform). */
+    public static final String PLATFORM_ORGANIZATION_SUSPEND = "platform.organization.suspend";
+
+    /** Create and revoke support grants (platform). */
+    public static final String PLATFORM_SUPPORT_WRITE = "platform.support.write";
+
+    /** Ask for temporary support access to an organization (platform). */
+    public static final String PLATFORM_SUPPORT_ACCESS = "platform.support.access";
+
+    /** Read the aggregate user statistics of every organization (platform). */
+    public static final String PLATFORM_USER_STATS_READ = "platform.user-stats.read";
+
+    /** Add and remove permissions on the platform-wide base packs (platform). */
+    public static final String PLATFORM_BASE_PACKS_WRITE = "platform.base-packs.write";
+
+    private UsersPermissions() { }
+}

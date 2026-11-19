@@ -24,6 +24,11 @@ import java.util.UUID;
 @SuppressWarnings("PMD.AtLeastOneConstructor")
 public class GitProviderLinkAudit extends AuditRecord {
 
+    /** Organization scope at the time of the snapshot, or null for platform. */
+    @Column(name = "organization_id", columnDefinition = "CHAR(36)")
+    @JdbcTypeCode(SqlTypes.CHAR)
+    private UUID organizationId;
+
     /** User that owns the link. */
     @Column(name = "user_id", columnDefinition = "CHAR(36)")
     @JdbcTypeCode(SqlTypes.CHAR)
@@ -51,62 +56,70 @@ public class GitProviderLinkAudit extends AuditRecord {
     private Instant deletedAt;
 
     /**
-     * JPA only: audit rows are never created by the application.
-     */
+ * JPA only: audit rows are never created by the application.
+ */
     protected GitProviderLinkAudit() {
         // Empty: JPA instantiates entities through this constructor.
     }
 
     /**
-     * Returns the user that owns the link.
-     *
-     * @return the user id
-     */
+ * Returns the user that owns the link.
+ *
+ * @return the user id
+ */
     public UUID getUserId() {
         return userId;
     }
 
     /**
-     * Returns the external Git provider.
-     *
-     * @return the provider
-     */
+ * Returns the organization scope at the time of the snapshot.
+ * @return the captured organization identifier, or null for platform accounts
+ */
+    public UUID getOrganizationId() {
+        return organizationId;
+    }
+
+    /**
+ * Returns the external Git provider.
+ *
+ * @return the provider
+ */
     public GitProvider getProvider() {
         return provider;
     }
 
     /**
-     * Returns the id of the account on the provider.
-     *
-     * @return the provider-side account id
-     */
+ * Returns the id of the account on the provider.
+ *
+ * @return the provider-side account id
+ */
     public String getExternalUserId() {
         return externalUserId;
     }
 
     /**
-     * Returns the username on the provider.
-     *
-     * @return the provider username
-     */
+ * Returns the username on the provider.
+ *
+ * @return the provider username
+ */
     public String getUsername() {
         return username;
     }
 
     /**
-     * Returns the author email stored on the link at the time of the snapshot.
-     *
-     * @return the email, or null when the provider does not use one
-     */
+ * Returns the author email stored on the link at the time of the snapshot.
+ *
+ * @return the email, or null when the provider does not use one
+ */
     public String getAuthorEmail() {
         return authorEmail;
     }
 
     /**
-     * Returns when the link was logically deleted.
-     *
-     * @return the deletion instant, or {@code null} when the link was active
-     */
+ * Returns when the link was logically deleted.
+ *
+ * @return the deletion instant, or {@code null} when the link was active
+ */
     public Instant getDeletedAt() {
         return deletedAt;
     }

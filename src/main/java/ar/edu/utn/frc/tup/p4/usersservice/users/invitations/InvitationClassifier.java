@@ -42,6 +42,7 @@ public class InvitationClassifier {
         return switch (account.getAccountStatus()) {
             case ACTIVE -> InvitationClassification.of(InvitationKind.EXISTING);
             case PENDING_EMAIL, PENDING_COURSE -> InvitationClassification.of(InvitationKind.RESUME);
+            case SUSPENDED -> InvitationClassification.skipped(InvitationSkipReason.DEACTIVATED);
             // Unreachable: DEACTIVATED already returned above. Kept so the
             // switch stays exhaustive even if the enum grows.
             case DEACTIVATED -> InvitationClassification.skipped(InvitationSkipReason.DEACTIVATED);
@@ -66,10 +67,11 @@ public class InvitationClassifier {
 
     /**
      * @param account an account row
-     * @return whether the account is logically deleted or marked DEACTIVATED
+     * @return whether the account is logically deleted, deactivated, or suspended
      */
     public static boolean isDeactivated(User account) {
-        return account.getDeletedAt() != null || account.getAccountStatus() == AccountStatus.DEACTIVATED;
+        return account.getDeletedAt() != null || account.getAccountStatus() == AccountStatus.DEACTIVATED
+                || account.getAccountStatus() == AccountStatus.SUSPENDED;
     }
 
     private static User newest(User left, User right) {

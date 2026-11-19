@@ -109,6 +109,12 @@ public class TermsAuditQueryService {
                             pattern, ESCAPE)));
             all.add(cb.or(root.get("actorUserId").in(matching), root.get("targetUserId").in(matching)));
         }
+        if (!query.roles().isEmpty()) {
+            Subquery<UUID> matching = cq.subquery(UUID.class);
+            Root<User> person = matching.from(User.class);
+            matching.select(person.get("id")).where(person.get("role").in(query.roles()));
+            all.add(cb.or(root.get("actorUserId").in(matching), root.get("targetUserId").in(matching)));
+        }
         if (query.from() != null) {
             all.add(cb.greaterThanOrEqualTo(root.get(OCCURRED_AT), query.from()));
         }

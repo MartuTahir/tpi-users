@@ -185,6 +185,12 @@ public final class ApiException extends RuntimeException {
         return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.VALIDATION_ERROR, TITLE_INVALID_REQUEST, detail);
     }
 
+    /** @return a retryable 503 without disclosing storage details */
+    public static ApiException notesUnavailable() {
+        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, UsersErrorCode.USERS_NOTES_UNAVAILABLE,
+                "Notes unavailable", "Ephemeral notes are unavailable. Try again later.");
+    }
+
     /**
      * @param detail why the request is invalid
      * @param field wire name of the invalid field
@@ -337,6 +343,14 @@ public final class ApiException extends RuntimeException {
      */
     public static ApiException passwordMismatch(String detail) {
         return validation(detail, "password_confirmation", UsersErrorCode.USERS_PASSWORD_MISMATCH, Map.of());
+    }
+
+    /**
+     * @param detail why the new password is rejected
+     * @return a 400 for a new password equal to the current one
+     */
+    public static ApiException passwordSameAsCurrent(String detail) {
+        return validation(detail, "new_password", UsersErrorCode.USERS_PASSWORD_SAME_AS_CURRENT, Map.of());
     }
 
     /**
@@ -501,6 +515,23 @@ public final class ApiException extends RuntimeException {
                 .with("account_status", status.name());
     }
 
+    /** @return a 403 for an account suspended by a platform operator */
+    public static ApiException accountSuspended() {
+        return new ApiException(HttpStatus.FORBIDDEN, UsersErrorCode.USERS_ACCOUNT_SUSPENDED,
+                "Account suspended", "The account is suspended.");
+    }
+
+    /**
+     * The one place that maps a blocking account state to its type. Callers still
+     * decide which states they refuse.
+     *
+     * @param status an account status that may not continue
+     * @return account-suspended for a suspension, pending-account for any other state
+     */
+    public static ApiException forAccountStatus(AccountStatus status) {
+        return status == AccountStatus.SUSPENDED ? accountSuspended() : pendingAccount(status);
+    }
+
     /** @return a 403 requiring a password change before continuing */
     public static ApiException passwordChangeRequired() {
         return new ApiException(HttpStatus.FORBIDDEN, UsersErrorCode.USERS_PASSWORD_CHANGE_REQUIRED,
@@ -545,10 +576,79 @@ public final class ApiException extends RuntimeException {
                 "Access denied", "You do not have permission for this operation.");
     }
 
+    /** @return a 403 for a service call that carries no verified organization */
+    public static ApiException organizationRequired() {
+        return new ApiException(HttpStatus.FORBIDDEN, UsersErrorCode.ORGANIZATION_REQUIRED,
+                "Organization required", "A signed X-Organization-Id header is required for this route.");
+    }
+
+    /** @param detail why the requested state conflicts with persisted data
+     * @return a 409 for a write that conflicts with current data
+     */
+    public static ApiException conflict(String detail) {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.CONFLICT, "Conflict", detail);
+    }
+
     /** @return a 409 for an operation that would leave the platform without an ADMIN */
     public static ApiException lastAdmin() {
         return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_LAST_ADMIN,
                 "Last ADMIN", "The platform cannot be left without an active ADMIN.");
+    }
+
+    /** @return a 403 for a change that would give someone a permission the actor does not hold */
+    public static ApiException permissionEscalation() {
+        return new ApiException(HttpStatus.FORBIDDEN, UsersErrorCode.USERS_PERMISSION_ESCALATION,
+                "Permission escalation", "You cannot grant permissions you do not hold.");
+    }
+
+    /** @return a 422 for a permission code that the catalogue does not declare */
+    public static ApiException unknownPermission() {
+        return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, UsersErrorCode.USERS_UNKNOWN_PERMISSION,
+                "Unknown permission", "A permission is not in the catalogue.");
+    }
+
+    /** @return a 400 for a base pack edit that names a code the catalogue does not declare */
+    public static ApiException unknownBasePackPermission() {
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_UNKNOWN_PERMISSION,
+                "Unknown permission", "A permission is not in the catalogue.");
+    }
+
+    /** @return a 422 for a permission or pack the kind of account cannot hold */
+    public static ApiException permissionWrongScope() {
+        return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, UsersErrorCode.USERS_PERMISSION_WRONG_SCOPE,
+                "Wrong permission scope", "This kind of account cannot hold that permission or pack.");
+    }
+
+    /** @return a 409 for a change that would leave an organization without an administrator */
+    public static ApiException lastOrgAdmin() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_LAST_ORG_ADMIN,
+                "Last administrator", "The organization cannot be left without an administrator.");
+    }
+
+    /** @return a 409 for a change that clashes with the current packs or assignments */
+    public static ApiException permissionConflict() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_PERMISSION_CONFLICT,
+                "Conflict", "The change clashes with the current packs or assignments.");
+    }
+
+    /** @return a 409 for a pack name already used by another live pack of its scope */
+    public static ApiException permissionPackNameTaken() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_PERMISSION_PACK_NAME_TAKEN,
+                "Pack name taken", "Another pack already has that name.");
+    }
+
+    /** @return a 409 for an organization name already used, flagged on the {@code name} field */
+    public static ApiException organizationNameTaken() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_ORGANIZATION_NAME_TAKEN,
+                "Organization name taken", "Another organization already has that name.")
+                .withError("name", UsersErrorCode.USERS_ORGANIZATION_NAME_TAKEN, Map.of());
+    }
+
+    /** @return a 409 for an organization slug already used, flagged on the {@code slug} field */
+    public static ApiException organizationSlugTaken() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_ORGANIZATION_SLUG_TAKEN,
+                "Organization slug taken", "Another organization already has that slug.")
+                .withError("slug", UsersErrorCode.USERS_ORGANIZATION_SLUG_TAKEN, Map.of());
     }
 
     /** @return a 409 for an e-mail already used by an active account */
@@ -823,12 +923,43 @@ public final class ApiException extends RuntimeException {
                 "Banner conflict", "Another banner change was saved first. Reload and try again.");
     }
 
+    /**
+     * @param detail why the logo is rejected
+     * @return a 400 for an organization logo with a disallowed content type, size or content
+     */
+    public static ApiException invalidLogo(String detail) {
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_INVALID_LOGO,
+                "Invalid logo", detail);
+    }
+
+    /**
+     * @param detail why the logo is rejected
+     * @param rejection the reason, with the limits that apply
+     * @return a 400 for an organization logo with a disallowed content type, size or content
+     */
+    public static ApiException invalidLogo(String detail, MediaRejection rejection) {
+        return invalidLogo(detail).mergeParams(rejection.params());
+    }
+
+    /** @return a 400 for an organization logo object that is not in the storage */
+    public static ApiException logoNotUploaded() {
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_LOGO_NOT_UPLOADED,
+                "Logo not uploaded", "No uploaded logo was found for that key.");
+    }
+
     /** @return a 503 for an object storage that is not configured or did not respond */
     public static ApiException storageUnavailable() {
         return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, ErrorTypes.STORAGE_UNAVAILABLE,
                 UsersErrorCode.SERVICE_UNAVAILABLE,
                 "Storage unavailable", "The object storage is not available. Try again later.")
                 .param(PARAM_DEPENDENCY, "storage");
+    }
+
+    /** @return a 503 when Backoffice cannot supply a fresh or recent domain policy */
+    public static ApiException backofficeUnavailable() {
+        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, UsersErrorCode.SERVICE_UNAVAILABLE,
+                "Backoffice unavailable", "The organization email policy is temporarily unavailable.")
+                .param(PARAM_DEPENDENCY, "backoffice");
     }
 
     /**
@@ -903,6 +1034,15 @@ public final class ApiException extends RuntimeException {
     }
 
     /**
+     * @return a 409 for an invitation whose inviter lost the authority it needed, or whose pack is gone
+     */
+    public static ApiException invitationNoLongerValid() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_INVITATION_NO_LONGER_VALID,
+                "Invitation no longer valid",
+                "This invitation can no longer be completed. Ask the person who invited you for a new one.");
+    }
+
+    /**
      * Courses answered 429/5xx/timeout: the request is retryable and no
      * attempt or token was consumed.
      *
@@ -921,10 +1061,16 @@ public final class ApiException extends RuntimeException {
                 "Secondary email taken", "That email is already a secondary address of another account.");
     }
 
-    /** @return a 400 when the address is institutional or is the account email */
+    /** @return a 400 when the address is missing */
     public static ApiException institutionalEmail() {
         return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_INSTITUTIONAL_EMAIL,
-                "Institutional email", "The address must be a personal email.");
+                "Missing email", "An email address is required.");
+    }
+
+    /** @return a 400 when the backup address is the account main email */
+    public static ApiException sameAsMainEmail() {
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_SAME_AS_MAIN_EMAIL,
+                "Same as main email", "The address must be different from the account's main email.");
     }
 
     /** @return a 409 when resend is asked and the backup is already verified */

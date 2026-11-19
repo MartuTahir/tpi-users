@@ -145,7 +145,7 @@ public class OpenApiConfig {
                     addIfMissing(op, "401", "No valid identity. `type`: `not-authenticated`.");
                     addIfMissing(op, "403",
                             "Insufficient role, or an account blocked by a gate. `type`: "
-                            + "`access-denied`, `pending-account`, `password-change-required` "
+                            + "`access-denied`, `pending-account`, `account-suspended`, `password-change-required` "
                             + "or `onboarding-pending`.");
                 }
             }));

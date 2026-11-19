@@ -2,73 +2,65 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomainsProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
-/**
- * SPEC §16.1: self-registration limited to configured institutional domains.
- * Kept apart from RegistrationService so other roles can reuse
- * {@code validate(email)} without changing this class. Domains come from
- * {@link InstitutionalDomainsProvider}, so a Backoffice change applies without
- * a redeploy.
- */
+/** Validates addresses against the organization domain policy. */
 @Component
 public class InstitutionalEmailPolicy {
 
-    /** The current institutional domains, from the provider. */
+    /** Reads the effective domain policy of each organization. */
     private final InstitutionalDomainsProvider domains;
 
     /**
-     * @param domainsProvider provider holding the current institutional domains
+     * Creates the policy.
+     *
+     * @param domainsProvider reads the effective domain policy
      */
+    @Autowired
     public InstitutionalEmailPolicy(InstitutionalDomainsProvider domainsProvider) {
         this.domains = domainsProvider;
     }
 
-    /**
-     * Rejects non-institutional emails with 403 {@code email-not-whitelisted}.
-     *
-     * @param email the address to validate
+    /** Rejects a non-institutional address under the organization policy.
+     * @param email address to validate
+     * @param organizationId organization context
      */
-    public void validate(String email) {
-        if (!isAllowed(email)) {
-            // Read once: detail and params must show the same list.
-            List<String> current = domains.domains();
+    public void validate(String email, UUID organizationId) {
+        validate(email, domains.domains(organizationId));
+    }
+
+    /** Validates an email against a domain policy already available to the caller.
+     * @param email address to validate
+     * @param allowed configured domains
+     */
+    public void validate(String email, List<String> allowed) {
+        List<String> normalized = allowed == null ? List.of() : allowed.stream()
+                .filter(domain -> domain != null && !domain.isBlank())
+                .map(domain -> domain.trim().toLowerCase(Locale.ROOT))
+                .map(domain -> domain.startsWith("@") ? domain.substring(1) : domain)
+                .distinct().sorted().toList();
+        if (!normalized.isEmpty() && !isDomainAllowed(email, normalized)) {
             throw ApiException.emailNotWhitelisted(
-                    "Registration accepts only institutional e-mails ("
-                    + String.join(", ", current) + ").", current);
+                    "El correo debe pertenecer a uno de los dominios permitidos por la organización.", normalized);
         }
     }
 
-    /**
-     * Whether the email's domain is in the configured allow-list.
-     * Subclasses that override must keep the domain normalization rules.
-     *
-     * @param email the address to check
-     * @return {@code true} when the domain is allowed
+    /** Tests whether a domain is in the current organization policy.
+     * @param email address to check
+     * @param organizationId organization context, or null for platform identity
+     * @return true when unrestricted or the domain is allowed
      */
-    public boolean isAllowed(String email) {
-        String domain = domainOf(email);
-        return domain != null && domains.domains().contains(domain);
+    public boolean isAllowed(String email, UUID organizationId) {
+        List<String> allowed = domains.domains(organizationId);
+        return allowed.isEmpty() || isDomainAllowed(email, allowed);
     }
 
-    /**
-     * The lowercased part after the last {@code @}, or null when there is none.
-     *
-     * @param email the raw email address
-     * @return the domain, or {@code null} when absent
-     */
-    private static String domainOf(String email) {
-        if (email == null) {
-            return null;
-        }
-        int at = email.lastIndexOf('@');
-        if (at < 0 || at == email.length() - 1) {
-            return null;
-        }
-        String domain = email.substring(at + 1).trim().toLowerCase(Locale.ROOT);
-        return domain.isEmpty() ? null : domain;
+    private static boolean isDomainAllowed(String email, List<String> allowed) {
+        String domain = EmailDomains.fromEmail(email);
+        return domain != null && allowed.contains(domain);
     }
 }

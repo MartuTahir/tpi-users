@@ -143,10 +143,10 @@ class TotpLoggingIT extends AbstractIntegrationTest {
                 "{\"code\":\"" + goodCode + "\"}");
         JsonNode recovery = JSON.readTree(confirmed.body()).get("recovery_codes");
         // A recovery code typed at the login travels through the public verify.
-        String challenge = JSON.readTree(publicPost("/api/users/public/auth/login",
+        String challenge = JSON.readTree(publicPost("/api/users/public/platform/login",
                 "{\"email\":\"" + user.getEmail() + "\",\"password\":\"" + PASSWORD + "\"}").body())
                 .get("challenge_id").asText();
-        publicPost("/api/users/public/auth/2fa/verify",
+        publicPost("/api/users/public/platform/2fa/verify",
                 "{\"challenge_id\":\"" + challenge + "\",\"code\":\"" + recovery.get(1).asText() + "\"}");
         send("DELETE", "/api/users/me/totp", user,
                 "{\"password\":\"" + PASSWORD + "\",\"code\":\"" + recovery.get(0).asText() + "\"}");

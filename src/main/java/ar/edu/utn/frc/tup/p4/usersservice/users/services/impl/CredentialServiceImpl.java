@@ -6,7 +6,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.SecondaryEmailDomainPolicy;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginAlertPolicy;
@@ -23,6 +26,7 @@ import org.springframework.transaction.annotation.Propagation;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 
 /** {@link CredentialService} implementation: password storage and checks. */
@@ -35,6 +39,8 @@ public class CredentialServiceImpl implements CredentialService {
 
     /** Repository used to look up and persist accounts. */
     private final UserRepository repo;
+    /** Resolves organization slugs for public authentication routes. */
+    private final OrganizationRepository organizations;
     /** Encodes and matches password hashes. */
     private final PasswordEncoder encoder;
     /** Verifies passwords in constant time, account-exists or not. */
@@ -43,33 +49,52 @@ public class CredentialServiceImpl implements CredentialService {
     private final UserProfileDetailsService profileDetails;
     /** Appends to the user's access history (HU #4068). */
     private final LoginHistoryService loginHistory;
-    /** Rejects institutional addresses as the Google backup address. */
+    /** Rejects a missing address or the account's own main address as the Google backup address. */
     private final SecondaryEmailDomainPolicy domainPolicy;
     /** Writes the Google link events to the outbox. */
     private final GoogleAccountEvents googleEvents;
 
-    /**
-     * @param userRepository used to look up and persist accounts
+    /** Creates the credential service with its repositories and account collaborators.
+     *
+     * @param repositories user and organization repositories
      * @param passwordEncoder encodes and matches password hashes
      * @param passwordVerifier verifies passwords in constant time
      * @param userProfileDetailsService records the first/last successful login
      * @param loginHistoryService appends to the access history
-     * @param secondaryDomainPolicy rejects institutional addresses as the Google backup address
+     * @param secondaryDomainPolicy rejects a missing address or the account's own main address
      * @param googleAccountEvents writes the Google link events to the outbox
      */
-    public CredentialServiceImpl(UserRepository userRepository, PasswordEncoder passwordEncoder,
+    public CredentialServiceImpl(CredentialRepositories repositories, PasswordEncoder passwordEncoder,
                                  UniformCostPasswordVerifier passwordVerifier,
                                  UserProfileDetailsService userProfileDetailsService,
                                  LoginHistoryService loginHistoryService,
                                  SecondaryEmailDomainPolicy secondaryDomainPolicy,
                                  GoogleAccountEvents googleAccountEvents) {
-        this.repo = userRepository;
+        this.repo = repositories.users();
+        this.organizations = repositories.organizations();
         this.encoder = passwordEncoder;
         this.passwords = passwordVerifier;
         this.profileDetails = userProfileDetailsService;
         this.loginHistory = loginHistoryService;
         this.domainPolicy = secondaryDomainPolicy;
         this.googleEvents = googleAccountEvents;
+    }
+
+    /** Resolves an active organization for public authentication.
+     *
+     * @implSpec Unknown and suspended slugs use the same 404 response.
+     * @param slug public organization slug
+     * @return the active organization's stable identity and slug
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public OrganizationContext requireActiveOrganization(String slug) {
+        if (slug == null || slug.isBlank()) {
+            throw ApiException.routeNotFound();
+        }
+        return organizations.findBySlugAndStatus(slug, Organization.Status.ACTIVE)
+                .map(organization -> new OrganizationContext(organization.getId(), organization.getSlug()))
+                .orElseThrow(ApiException::routeNotFound);
     }
 
     /** Locks recovery eligibility in the caller's transaction. */
@@ -86,11 +111,20 @@ public class CredentialServiceImpl implements CredentialService {
         return repo.hasAdministratorRole(userId);
     }
 
+    /** Reads the state of a live account; a deleted or unknown one is not suspended. */
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isSuspended(UUID userId) {
+        return repo.findByIdAndDeletedAtIsNull(userId)
+                .map(user -> user.getAccountStatus() == AccountStatus.SUSPENDED)
+                .orElse(false);
+    }
+
     /** Snapshots eligible recipients in the caller's transaction. */
     @Override
     @Transactional(readOnly = true)
-    public List<AlertRecipient> emergencyAlertRecipients(UUID userId) {
-        return repo.emergencyAlertRecipients(userId).stream()
+    public List<AlertRecipient> emergencyAlertRecipients(UUID userId, UUID organizationId) {
+        return repo.emergencyAlertRecipients(userId, organizationId).stream()
                 .map(user -> new AlertRecipient(user.getId(), user.getEmail())).toList();
     }
 
@@ -102,15 +136,16 @@ public class CredentialServiceImpl implements CredentialService {
      */
     @Override
     @Transactional(readOnly = true)
-    public VerifiedCredentials verifyCredentials(String email, String plainPassword) {
-        User u = repo.findByEmailAndDeletedAtIsNull(email.toLowerCase(Locale.ROOT)).orElse(null);
+    public VerifiedCredentials verifyCredentials(String email, String plainPassword, UUID organizationId) {
+        User u = repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(
+                organizationId, email.toLowerCase(Locale.ROOT)).orElse(null);
         // Runs the BCrypt in BOTH branches; null hash means "no account".
         if (!passwords.matches(plainPassword, u == null ? null : u.getPasswordHash())) {
             return null;   // does not tell "does not exist" from "wrong password"
         }
         return new VerifiedCredentials(
                 u.getId(), List.of(u.getRole()), u.getAccountStatus(),
-                u.mustChangePassword(), u.getEmail(), u.getFirstNames());
+                u.mustChangePassword(), u.getEmail(), u.getFirstNames(), u.getOrganizationId());
     }
 
     /** Validates the new password ({@link PasswordPolicy}) and persists it. */
@@ -139,14 +174,51 @@ public class CredentialServiceImpl implements CredentialService {
         User u = repo.findByIdAndDeletedAtIsNull(userId)
                 .orElseThrow(ApiException::invalidCredentials);
         return new TokenData(List.of(u.getRole()), u.getAccountStatus(),
-                u.mustChangePassword(), u.isFirstLogin());
+                u.mustChangePassword(), u.isFirstLogin(), u.getOrganizationId());
+    }
+
+    /** The account a delegated service token names, only when it is ACTIVE. */
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ActiveActor> findActiveActor(UUID userId) {
+        return repo.findByIdAndDeletedAtIsNull(userId)
+                .filter(account -> account.getAccountStatus() == AccountStatus.ACTIVE)
+                .map(account -> new ActiveActor(account.getId(), account.getOrganizationId()));
+    }
+
+    /** True when the verified backup address is the linked Google address. */
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isGoogleBackup(UUID userId) {
+        return repo.findByIdAndDeletedAtIsNull(userId)
+                .filter(account -> account.isSecondaryEmailVerified() && account.getSecondaryEmail() != null
+                        && account.getSecondaryEmail().equalsIgnoreCase(account.getGoogleEmail()))
+                .isPresent();
+    }
+
+    /** True only for an existing organization that is ACTIVE. */
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isOrganizationActive(UUID organizationId) {
+        return organizations.findById(organizationId)
+                .filter(organization -> organization.getStatus() == Organization.Status.ACTIVE)
+                .isPresent();
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true)
+    public OptionalInt organizationTrustedDevicesLimit(UUID userId) {
+        return organizations.findTrustedDevicesMaxByUserId(userId)
+                .map(OptionalInt::of)
+                .orElseGet(OptionalInt::empty);
     }
 
     /** Data to start a password reset, or null if the email is unknown. */
     @Override
     @Transactional(readOnly = true)
-    public ResetData findForPasswordReset(String email) {
-        return repo.findByEmailAndDeletedAtIsNull(email.toLowerCase(Locale.ROOT))
+    public ResetData findForPasswordReset(String email, UUID organizationId) {
+        return repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(organizationId, email.toLowerCase(Locale.ROOT))
                 .map(u -> new ResetData(u.getId(), u.getEmail(), u.getFirstNames()))
                 .orElse(null);
     }
@@ -164,9 +236,10 @@ public class CredentialServiceImpl implements CredentialService {
     /** Looks the account up by Google's account id only, never by an address. */
     @Override
     @Transactional(readOnly = true)
-    public Optional<GoogleAccount> findByGoogleSub(String googleSub) {
-        return repo.findByGoogleSubAndDeletedAtIsNull(googleSub)
-                .map(u -> new GoogleAccount(u.getId(), u.getAccountStatus()));
+    public Optional<GoogleAccount> findByGoogleSub(String googleSub, UUID organizationId) {
+        return repo.findByOrganizationIdAndGoogleSubAndDeletedAtIsNull(organizationId, googleSub)
+                .map(u -> new GoogleAccount(u.getId(), u.getAccountStatus(), u.getEmail(), u.getFirstNames(),
+                        u.mustChangePassword()));
     }
 
     /**
@@ -178,7 +251,8 @@ public class CredentialServiceImpl implements CredentialService {
     public void followGoogleEmail(UUID userId, String googleSub, String email) {
         User u = repo.findByIdAndDeletedAtIsNull(userId).orElseThrow(ApiException::invalidCredentials);
         String previous = u.getGoogleEmail();
-        if (!googleSub.equals(u.getGoogleSub()) || email.equals(previous)) {
+        // On purpose, not a bug: on the main e-mail the account's address counts, so a new Google address is ignored.
+        if (!googleSub.equals(u.getGoogleSub()) || email.equals(previous) || u.isGoogleOnMainEmail()) {
             return;
         }
         if (unusableAsBackup(u, email)) {
@@ -206,12 +280,11 @@ public class CredentialServiceImpl implements CredentialService {
     private boolean unusableAsBackup(User u, String email) {
         try {
             domainPolicy.reject(email, u.getEmail());
-        } catch (ApiException institutional) {
+        } catch (ApiException rejected) {
             return true;
         }
-        return repo.findBySecondaryEmailAndDeletedAtIsNull(email)
-                .filter(other -> !other.getId().equals(u.getId()))
-                .isPresent();
+        // The main or the backup address of another account: neither can become this account's backup.
+        return repo.takenBySomeoneElse(u.getOrganizationId(), email, u.getId());
     }
 
     /**

@@ -45,7 +45,7 @@ public class SecondaryEmailController {
      */
     @Operation(summary = "Asks to store a backup email",
             description = """
-                    An institutional address or the account email answers `institutional-email`.
+                    Any domain is accepted. The account's own address (ignoring case) answers `same-as-main-email`.
                     An address already stored by another active account answers `secondary-email-taken`.
                     Both are rejected before any mail is sent.
 
@@ -53,7 +53,7 @@ public class SecondaryEmailController {
                     Without `accept_google_unlink: true` that answers `google-unlink-required` and
                     sends nothing. The flag is ignored for Google's own address.""")
     @ApiResponse(responseCode = "200", description = "`result`: `unchanged`, `verification_resent` or `code_required`.")
-    @ApiResponse(responseCode = "400", description = "`type`: `institutional-email`.")
+    @ApiResponse(responseCode = "400", description = "`type`: `same-as-main-email` or `institutional-email` (blank address).")
     @ApiResponse(responseCode = "409",
             description = "`type`: `secondary-email-taken` or `google-unlink-required`.")
     @ApiResponse(responseCode = "429", description = "`type`: `too-many-attempts`.")

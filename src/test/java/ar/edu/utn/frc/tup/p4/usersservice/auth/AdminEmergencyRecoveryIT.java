@@ -23,7 +23,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.support.MutableClock;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -106,6 +108,7 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
 
     @Autowired AdminEmergencyRecoveryService recovery;
     @Autowired UserRepository users;
+    @Autowired TermsVersionRepository terms;
     @Autowired PasswordEncoder encoder;
     @Autowired JdbcTemplate jdbc;
     @MockitoSpyBean OutboxRepository outbox;
@@ -135,7 +138,7 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
                 assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
                 assertThat(dataSource.getHikariPoolMXBean().getActiveConnections()).isZero();
                 return invocation.callRealMethod();
-            }).when(ephemeral).find("desafio:" + challenge);
+            }).when(ephemeral).find("desafio:platform:" + challenge);
             doAnswer(invocation -> {
                 assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
                 assertThat(dataSource.getHikariPoolMXBean().getActiveConnections()).isEqualTo(1);
@@ -166,7 +169,8 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
 
     private User account(Role role, AccountStatus status) {
         User user = User.create("Emergency", "Test", "em" + UUID.randomUUID() + "@utn.edu.ar",
-                encoder.encode("validpassword1"), role, "v1");
+                encoder.encode("validpassword1"), role,
+                terms.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE).orElseThrow().getVersionCode());
         user.forceStatusForTest(status);
         users.saveAndFlush(user);
         created.add(user.getId());
@@ -222,7 +226,7 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
     }
 
     private HttpResponse<String> post(String path, String body) throws Exception {
-        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/users/public/auth/" + path))
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/users/public/platform/" + path))
                 .header("Cookie", "fu_did=" + DEVICE)
                 .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build(),
                 HttpResponse.BodyHandlers.ofString());
@@ -340,7 +344,7 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
                 Boolean.class, issued.reference().toString())).isTrue();
         assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isZero();
         assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_REJECTED")).isEqualTo(1);
-        assertThat(ephemeral.find("desafio:" + challenge)).isEmpty();
+        assertThat(ephemeral.find("desafio:platform:" + challenge)).isEmpty();
         invalid(verify(challenge, issued.code()));
         org.mockito.Mockito.verify(sessions, never()).clearRateLimit("totp-login", admin.getId().toString());
         reset(outbox);
@@ -379,7 +383,7 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT used_at IS NULL FROM admin_emergency_code WHERE id = ?",
                 Boolean.class, issued.reference().toString())).isTrue();
         assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isZero();
-        assertThat(ephemeral.find("desafio:" + challenge)).isEmpty();
+        assertThat(ephemeral.find("desafio:platform:" + challenge)).isEmpty();
         assertThat(redis.opsForValue().get("ratelimit:totp-login:" + admin.getId())).isEqualTo("1");
         org.mockito.Mockito.verify(sessions, never()).clearRateLimit("totp-login", admin.getId().toString());
         reset(codeStore, dataSource);
@@ -434,7 +438,7 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
         var issued = recovery.issue(admin.getId(), SECRET);
         String challenge = challenge(admin);
         doThrow(new IllegalStateException("Injected Redis challenge failure"))
-                .when(ephemeral).consume("desafio:" + challenge);
+                .when(ephemeral).consume("desafio:platform:" + challenge);
         var response = verify(challenge, issued.code());
         assertThat(response.statusCode()).isEqualTo(500);
         assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
@@ -456,7 +460,8 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
                 admission.countDown();
                 assertThat(admission.await(5, TimeUnit.SECONDS)).isTrue();
                 return invocation.callRealMethod();
-            }).when(ephemeral).find(argThat(key -> key.equals("desafio:" + first) || key.equals("desafio:" + second)));
+            }).when(ephemeral).find(argThat(key -> key.equals("desafio:platform:" + first)
+                    || key.equals("desafio:platform:" + second)));
             CountDownLatch start = new CountDownLatch(1);
             try (var pool = Executors.newFixedThreadPool(2)) {
                 var a = pool.submit(() -> { start.await(); return verify(first, issued.code()).statusCode(); });
@@ -666,10 +671,28 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void aSuspensionAfterThePasswordChallengeIsNamedAndLeavesTheCodeUnused() throws Exception {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        var issued = recovery.issue(admin.getId(), SECRET);
+        String challenge = challenge(admin);
+        jdbc.update("UPDATE users SET account_status = 'SUSPENDED' WHERE id = ?", admin.getId().toString());
+
+        var response = verify(challenge, issued.code());
+        assertThat(response.statusCode()).isEqualTo(403);
+        assertThat(JSON.readTree(response.body()).get("type").asText()).endsWith("account-suspended");
+        assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
+        assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isZero();
+
+        // Refused before the durable consumption: once reactivated, the same code still works.
+        jdbc.update("UPDATE users SET account_status = 'ACTIVE' WHERE id = ?", admin.getId().toString());
+        assertThat(verify(challenge(admin), issued.code()).statusCode()).isEqualTo(200);
+    }
+
+    @Test
     void noEligibleRecipientsDoesNotPreventRecoveryAndIsExplicitInTheAudit() throws Exception {
         User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
         doReturn(List.of()).when(AopTestUtils.<CredentialService>getUltimateTargetObject(credentials))
-                .emergencyAlertRecipients(admin.getId());
+                .emergencyAlertRecipients(admin.getId(), admin.getOrganizationId());
         var issued = recovery.issue(admin.getId(), SECRET);
         assertThat(verify(challenge(admin), issued.code()).statusCode()).isEqualTo(200);
         var payload = outboxPayload(findOutboxEvent(admin.getId(), "ADMIN_MFA_EMERGENCY_USED"));
@@ -726,8 +749,8 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(JSON.readTree(response.body()).fieldNames()).toIterable().containsExactlyInAnyOrder("expires_in", "trusted_device");
         assertThat(response.headers().allValues("Set-Cookie")).hasSize(3)
-                .anyMatch(cookie -> cookie.startsWith("fu_at=") && cookie.contains("Path=/;"))
-                .anyMatch(cookie -> cookie.startsWith("fu_rt=") && cookie.contains("Path=/api/users/;"))
+                .anyMatch(cookie -> cookie.startsWith("fu_pat=") && cookie.contains("Path=/;"))
+                .anyMatch(cookie -> cookie.startsWith("fu_prt=") && cookie.contains("Path=/api/users/;"))
                 .anyMatch(cookie -> cookie.startsWith("fu_did=" + DEVICE + ";") && cookie.contains("Path=/api/;"))
                 .allSatisfy(cookie -> {
                     assertThat(cookie).contains("HttpOnly", "SameSite=Strict", "Max-Age=");
@@ -742,7 +765,8 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
         String challenge = challenge(admin);
         long before = totalOutboxEvents();
         double rejected = transientRejections("CHALLENGE_LOOKUP_FAILURE");
-        doThrow(new IllegalStateException("Injected Redis lookup failure")).when(ephemeral).find("desafio:" + challenge);
+        doThrow(new IllegalStateException("Injected Redis lookup failure")).when(ephemeral)
+                .find("desafio:platform:" + challenge);
         var response = verify(challenge, issued.code());
         assertThat(response.statusCode()).isEqualTo(500);
         assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
@@ -757,7 +781,7 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
             User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
             var issued = recovery.issue(admin.getId(), SECRET);
             String challenge = challenge(admin);
-            doReturn(value).when(ephemeral).consume("desafio:" + challenge);
+            doReturn(value).when(ephemeral).consume("desafio:platform:" + challenge);
             invalid(verify(challenge, issued.code()));
             assertThat(sessions.findSessions(admin.getId())).isEmpty();
             assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isZero();

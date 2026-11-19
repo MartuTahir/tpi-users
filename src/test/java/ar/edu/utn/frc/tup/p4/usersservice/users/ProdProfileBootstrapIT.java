@@ -50,6 +50,7 @@ class ProdProfileBootstrapIT extends AbstractIntegrationTest {
         registry.add("S3_ENDPOINT", () -> "http://s3.invalid:3900");
         registry.add("JWT_ACTIVE_KID", () -> "dev");
         registry.add("ADMIN_BOOTSTRAP_EMAIL", () -> ADMIN_EMAIL);
+        registry.add("AUTHZ_SERVICE_CLIENT_SECRET", () -> "prod-test-service-secret");
         registry.add("users.bootstrap.enabled", () -> "true");
     }
 

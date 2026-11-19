@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.security.TokenHashing;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.OnRollback;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
+import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterCheck;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
@@ -22,6 +23,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenServi
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenState;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.InvitationRedemptionService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserUpsertedPublisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -93,6 +95,9 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
     /** Opens the short transaction that records a locked token. */
     private final TransactionTemplate tx;
 
+    /** Publishes the directory copy of a student that just became ACTIVE. */
+    private final UserUpsertedPublisher userUpserted;
+
     /**
      * @param invitationTokenService token state in Redis
      * @param userRepository active account rows
@@ -103,6 +108,7 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
      * @param invitationProperties wrong-code budget and TTL settings
      * @param ephemeralTokenService per-token budget of the redeem endpoint
      * @param transactionManager opens the locked-token transaction
+     * @param userUpsertedPublisher publishes the directory copy of a student that became ACTIVE
      */
     public InvitationRedemptionServiceImpl(InvitationTokenService invitationTokenService,
                                            UserRepository userRepository,
@@ -112,7 +118,8 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
                                            KafkaTopicsProperties kafkaTopics,
                                            InvitationProperties invitationProperties,
                                            EphemeralTokenService ephemeralTokenService,
-                                           PlatformTransactionManager transactionManager) {
+                                           PlatformTransactionManager transactionManager,
+                                           UserUpsertedPublisher userUpsertedPublisher) {
         this.tokens = invitationTokenService;
         this.repo = userRepository;
         this.roster = courseRosterClient;
@@ -122,47 +129,90 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
         this.properties = invitationProperties;
         this.ephemeral = ephemeralTokenService;
         this.tx = new TransactionTemplate(transactionManager);
+        this.userUpserted = userUpsertedPublisher;
     }
 
-    /**
-     * {@inheritDoc}
+    /** Verifies an invitation code in the platform namespace.
+     *
+     * @implSpec Overrides must preserve the constant invalid-token response and rate limit.
+     * @param token student invitation token
+     * @param invitationCode course invitation code
+     * @return the roster result for the invitation
      */
     @Override
     public CourseCheck verifyCourseCode(String token, String invitationCode) {
-        ephemeral.checkRateLimit("invitation-redeem", TokenHashing.sha256Base64Url(token),
+        return verifyCourseCode(token, invitationCode, null);
+    }
+
+    /** Verifies a course invitation code in the selected organization.
+     *
+     * @implSpec Overrides must bind invitation state before account and roster checks.
+     * @param token student invitation token
+     * @param invitationCode course invitation code
+     * @param organizationId organization scope, or null for platform accounts
+     * @return the roster result for the invitation
+     */
+    @Override
+    public CourseCheck verifyCourseCode(String token, String invitationCode, UUID organizationId) {
+        String namespace = organizationId == null ? "platform" : organizationId.toString();
+        ephemeral.checkRateLimit("invitation-redeem", namespace + ":" + TokenHashing.sha256Base64Url(token),
                         properties.rate().redeemWindow(), properties.rate().redeemMax())
                 .ifPresent(remaining -> {
                     throw ApiException.tooManyAttempts(remaining);
                 });
-        Optional<InvitationTokenState> peeked = tokens.peek(token);
+        Optional<InvitationTokenState> peeked = tokens.peek(token)
+                .filter(state -> organizationId != null && organizationId.equals(state.organizationId()));
         if (peeked.isEmpty()) {
             return CourseCheck.INVALID_TOKEN;
         }
         InvitationTokenState state = peeked.get();
-        Optional<User> account = redeemableAccount(state.email());
+        Optional<User> account = redeemableAccount(organizationId, state.email());
         if (account.isEmpty()) {
             return CourseCheck.INVALID_TOKEN;
         }
-        RosterMembership membership = roster.check(invitationCode, state.email());
-        return switch (membership) {
+        CourseRosterCheck rosterCheck = roster.checkScoped(invitationCode, state.email(), state.organizationId());
+        if (rosterCheck.membership() == RosterMembership.MEMBER
+                && rosterCheck.membershipIn(state.organizationId()) != RosterMembership.MEMBER) {
+            return CourseCheck.INVALID_TOKEN;
+        }
+        return switch (rosterCheck.membership()) {
             case MEMBER -> CourseCheck.MEMBER;
             case UNAVAILABLE -> CourseCheck.UNAVAILABLE;
             case NOT_MEMBER -> spendAttempt(token, state, account.get());
         };
     }
 
-    /**
-     * {@inheritDoc}
+    /** Redeems an invitation in the platform namespace.
+     *
+     * @implSpec Overrides must keep redemption inside the caller's transaction and restore the link on rollback.
+     * @param token student invitation token
+     * @return the redeemed account identifier
      */
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public UUID redeem(String token) {
+        return redeem(token, null);
+    }
+
+    /** Redeems an invitation only in the selected organization.
+     *
+     * @implSpec Overrides must bind the token to the organization and preserve transactional rollback behavior.
+     * @param token student invitation token
+     * @param organizationId organization scope, or null for platform accounts
+     * @return the redeemed account identifier
+     */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public UUID redeem(String token, UUID organizationId) {
         InvitationTokenState state = tokens.consume(token).orElseThrow(ApiException::invalidInvitation);
         // DEC-47: Redis does not roll back with MySQL. If anything after this
         // throws, the student keeps a usable link instead of a dead one.
         OnRollback.run(() -> tokens.restore(token, state));
+        if (organizationId != null && !organizationId.equals(state.organizationId())) {
+            throw ApiException.invalidInvitation();
+        }
 
-        User u = repo.findByEmailAndDeletedAtIsNull(state.email())
+        User u = repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(organizationId, state.email())
                 .orElseThrow(ApiException::invalidInvitation);
         // Rule 3 of the contract: re-classify when the link is used. A closed
         // account is never recreated and never activated.
@@ -174,13 +224,17 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
             // student can go back to the registration step.
             throw ApiException.pendingAccount(u.getAccountStatus());
         }
-        u.activateAfterCourseValidation();
+        boolean activated = u.activateAfterCourseValidation();
         repo.save(u);
+        if (activated) {
+            userUpserted.publish(u);
+        }
         tokens.clearCodeAttempts(state.courseCohortId(), state.email());
 
         Instant now = Instant.now();
         events.publish(topics.usersEvents(), state.courseCohortId().toString(), PROGRESS_EVENT_TYPE,
-                EVENT_VERSION, COHORT_AGGREGATE, state.courseCohortId(),
+                EVENT_VERSION, new AccountEventPublisher.EventSource(COHORT_AGGREGATE,
+                        state.courseCohortId(), state.organizationId()),
                 new CohortInvitationProgressPayload(state.rosterEntryId(), state.courseCohortId(),
                         "REDEEMED", u.getId(), now));
         events.publish(topics.identityAuditEvents(), u.getId().toString(), SESSION_ISSUED_EVENT_TYPE,
@@ -194,11 +248,11 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
         return u.getId();
     }
 
-    private Optional<User> redeemableAccount(String email) {
+    private Optional<User> redeemableAccount(UUID organizationId, String email) {
         // findByIdAndDeletedAtIsNull through its e-mail sibling: a deactivated
         // account is logically deleted and therefore unfindable, which is the
         // generic 404 the anti-enumeration rule asks for.
-        return repo.findByEmailAndDeletedAtIsNull(email)
+        return repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(organizationId, email)
                 .filter(u -> u.getRole() == Role.STUDENT);
     }
 
@@ -221,11 +275,14 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
             tokens.revoke(state.courseCohortId(), state.email());
             Instant now = Instant.now();
             events.publish(topics.usersEvents(), state.courseCohortId().toString(), PROGRESS_EVENT_TYPE,
-                    EVENT_VERSION, COHORT_AGGREGATE, state.courseCohortId(),
+                    EVENT_VERSION, new AccountEventPublisher.EventSource(COHORT_AGGREGATE,
+                            state.courseCohortId(), state.organizationId()),
                     new CohortInvitationProgressPayload(state.rosterEntryId(), state.courseCohortId(),
                             "LOCKED", account.getId(), now));
             events.publish(topics.identityAuditEvents(), state.rosterEntryId().toString(),
-                    TOKEN_LOCKED_EVENT_TYPE, EVENT_VERSION, COHORT_AGGREGATE, state.courseCohortId(),
+                    TOKEN_LOCKED_EVENT_TYPE, EVENT_VERSION,
+                    new AccountEventPublisher.EventSource(COHORT_AGGREGATE, state.courseCohortId(),
+                            state.organizationId()),
                     new InvitationTokenLockedPayload(state.rosterEntryId(), state.courseCohortId(),
                             attempts, now));
         });

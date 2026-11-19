@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.UsersErrorCode;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -49,6 +50,8 @@ public class AssessmentTokenService {
     private final AssessmentRevocationStore revocations;
     /** Clock used for validation and the signed issue time. */
     private final Clock clock;
+    /** Audit evidence of revoked attempts. */
+    private final AssessmentTokenAudit audit;
 
     /**
      * Creates the assessment issuer.
@@ -59,17 +62,20 @@ public class AssessmentTokenService {
      * @param properties issuer and lifetime configuration
      * @param assessmentRevocations Redis store for attempt liveness
      * @param systemClock UTC clock
+     * @param tokenAudit audit evidence of revoked attempts
      */
     public AssessmentTokenService(ServiceClientRepository clientRepository, TokenService tokenService,
                                   ScopeCatalog scopeCatalog, JwtProperties properties,
                                   AssessmentRevocationStore assessmentRevocations,
-                                  @Qualifier("auditClock") Clock systemClock) {
+                                  @Qualifier("auditClock") Clock systemClock,
+                                  AssessmentTokenAudit tokenAudit) {
         this.repository = clientRepository;
         this.tokens = tokenService;
         this.catalog = scopeCatalog;
         this.jwt = properties;
         this.revocations = assessmentRevocations;
         this.clock = systemClock;
+        this.audit = tokenAudit;
     }
 
     /**
@@ -154,15 +160,26 @@ public class AssessmentTokenService {
      *
      * @param clientId authenticated service identity
      * @param attemptId attempt identifier
+     * @param organizationId organization of the calling service, as verified by the gateway; required
+     *                       so the audit event is scoped, with no default organization
      */
     @SuppressWarnings("PMD.PreserveStackTrace")
-    public void revoke(String clientId, UUID attemptId) {
+    @Transactional
+    public void revoke(String clientId, UUID attemptId, UUID organizationId) {
         requireAssessmentGrant(clientId);
+        if (organizationId == null) {
+            throw ApiException.organizationRequired();
+        }
+        // The marker goes first: deleting it is idempotent and Redis cannot be rolled back, so a
+        // failing audit write must never be able to leave the attempt alive. When the delete
+        // fails nothing is audited. When the audit fails the request errors, the outbox row
+        // rolls back and a retry revokes again (a no-op) and writes the evidence.
         try {
             revocations.revoke(attemptId);
         } catch (RuntimeException exception) {
             throw ApiException.storageUnavailable();
         }
+        audit.revoked(clientId, attemptId, organizationId, clock.instant());
     }
 
     private ServiceClient requireAssessmentGrant(String clientId) {

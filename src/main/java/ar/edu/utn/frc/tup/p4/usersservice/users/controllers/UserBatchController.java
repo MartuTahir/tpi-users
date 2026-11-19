@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ByEmailsRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserBatchResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserBatchService;
@@ -12,6 +15,7 @@ import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -26,6 +30,9 @@ import java.util.List;
 @RestController
 @RequestMapping("${app.api.private-path}")
 public class UserBatchController {
+
+    /** Service scope that authorizes the roster lookup. */
+    private static final String USERS_ROSTER_READ = "users.roster.read";
 
     /** Logger recording only batch size, never email addresses or bodies. */
     private static final Logger LOG = LoggerFactory.getLogger(UserBatchController.class);
@@ -43,6 +50,7 @@ public class UserBatchController {
     /**
      * Resolves a batch of email addresses for roster presentation.
      *
+     * @param principal trusted gateway service caller with an organization
      * @param request non-null list of up to 500 email candidates
      * @return one row per unique email in first-occurrence order
      */
@@ -69,7 +77,11 @@ public class UserBatchController {
                         **`last_login_at`:** UTC ISO-8601 instant (`Z`) of the latest completed 2FA
                         login that was recorded (`null` when the user never completed one). It does
                         not expire with the access history retention, and it is not a general
-                        activity timestamp.""")
+                        activity timestamp.
+
+                        The service's `organization_id` query parameter (P9) scopes the lookup and is
+                        required: a call without it is rejected with `403 access-denied`. The
+                        organization is never accepted from the request body.""")
     @ApiResponse(responseCode = "200",
                  description = "One row per unique email in first-occurrence request order.")
     @ApiResponse(responseCode = "400",
@@ -78,13 +90,44 @@ public class UserBatchController {
     @ApiResponse(responseCode = "401",
                  description = "No validated gateway identity. `type`: `not-authenticated`.")
     @ApiResponse(responseCode = "403",
-                 description = "Caller is a person or lacks `users.roster.read`. `type`: `access-denied`.")
+                 description = "Caller is a person, lacks `users.roster.read` or sent no `organization_id`. "
+                         + "`type`: `access-denied`.")
     @ApiResponse(responseCode = "415",
                  description = "Unsupported Content-Type. `type`: `unsupported-media-type`.")
-    @PreAuthorize("hasAuthority('users.roster.read')")
+    @PreAuthorize("hasAuthority('" + USERS_ROSTER_READ + "')")
+    @RequirePermission(value = USERS_ROSTER_READ, serviceScopes = {USERS_ROSTER_READ})
     @PostMapping("/by-emails")
-    public List<UserBatchResponse> byEmails(@Valid @RequestBody ByEmailsRequest request) {
+    public List<UserBatchResponse> byEmails(@AuthenticationPrincipal GatewayPrincipal principal,
+                                            @Valid @RequestBody ByEmailsRequest request) {
+        if (principal.organizationId() == null) {
+            throw ApiException.accessDenied();
+        }
         LOG.debug("Batch user lookup by emails: count={}", request.emails().size());
-        return batchService.byEmails(request.emails());
+        return batchService.byEmails(request.emails(), principal.organizationId());
+    }
+
+    /**
+     * Resolves emails using the organization injected by the gateway.
+     *
+     * @param principal validated service identity and organization context
+     * @param request non-null list of up to 500 email candidates
+     * @return one row per unique email in first-occurrence order
+     */
+    @Operation(summary = "Contextual batch roster lookup by email",
+               description = "Requires `users.roster.read` and the service's `organization_id` query parameter "
+                       + "(P9). The organization is never accepted from the request body.")
+    @ApiResponse(responseCode = "200", description = "One row per unique email in first-occurrence request order.")
+    @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. Missing organization context.")
+    @ApiResponse(responseCode = "404", description = "Cross-organization rows are classified as not found.")
+    @PreAuthorize("hasAuthority('" + USERS_ROSTER_READ + "')")
+    @RequirePermission(value = USERS_ROSTER_READ, serviceScopes = {USERS_ROSTER_READ})
+    @PostMapping("/by-emails/contextual")
+    public List<UserBatchResponse> byEmailsContextual(@AuthenticationPrincipal GatewayPrincipal principal,
+                                                       @Valid @RequestBody ByEmailsRequest request) {
+        if (principal.organizationId() == null) {
+            throw ApiException.accessDenied();
+        }
+        LOG.debug("Contextual batch user lookup by emails: count={}", request.emails().size());
+        return batchService.byEmails(request.emails(), principal.organizationId());
     }
 }

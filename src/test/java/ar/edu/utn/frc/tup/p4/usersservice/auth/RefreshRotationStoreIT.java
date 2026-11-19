@@ -20,6 +20,9 @@ class RefreshRotationStoreIT extends AbstractIntegrationTest {
     /** Lifetime given to the refresh token and to its rotated marker. */
     private static final Duration TTL = Duration.ofMinutes(5);
 
+    /** How long a retry may still receive the successor. */
+    private static final Duration GRACE = Duration.ofSeconds(30);
+
     @Autowired TokenStore store;
     @Autowired StringRedisTemplate redis;
 
@@ -30,31 +33,72 @@ class RefreshRotationStoreIT extends AbstractIntegrationTest {
         return data;
     }
 
+    private RotationResult rotate(String jti) {
+        return store.rotateRefresh(jti, UUID.randomUUID().toString(), TTL, GRACE);
+    }
+
     @Test
     void the_first_rotation_consumes_the_token_and_returns_its_data() {
         String jti = UUID.randomUUID().toString();
         RefreshData data = save(jti);
 
-        RotationResult result = store.rotateRefresh(jti, TTL);
+        RotationResult result = rotate(jti);
 
         assertThat(result).isEqualTo(new RotationResult.Rotated(data));
         assertThat(store.refresh(jti)).isEmpty();
     }
 
     @Test
-    void the_second_rotation_of_the_same_token_reports_reuse_with_its_family() {
+    void a_retry_within_the_grace_receives_the_successor_of_the_first_rotation() {
         String jti = UUID.randomUUID().toString();
         RefreshData data = save(jti);
-        store.rotateRefresh(jti, TTL);
+        String successor = UUID.randomUUID().toString();
+        store.rotateRefresh(jti, successor, TTL, GRACE);
 
-        RotationResult result = store.rotateRefresh(jti, TTL);
+        RotationResult result = rotate(jti);
+
+        assertThat(result).isEqualTo(new RotationResult.Retried(data, successor));
+    }
+
+    @Test
+    void a_retry_after_the_successor_was_rotated_reports_reuse_with_its_family() {
+        String jti = UUID.randomUUID().toString();
+        RefreshData data = save(jti);
+        String successor = UUID.randomUUID().toString();
+        store.rotateRefresh(jti, successor, TTL, GRACE);
+        store.saveRefresh(successor, data, TTL);
+        rotate(successor);
+
+        RotationResult result = rotate(jti);
 
         assertThat(result).isEqualTo(new RotationResult.Reused(data.familyId()));
     }
 
     @Test
+    void without_a_grace_the_second_rotation_of_the_same_token_reports_reuse() {
+        String jti = UUID.randomUUID().toString();
+        RefreshData data = save(jti);
+        store.rotateRefresh(jti, UUID.randomUUID().toString(), TTL, Duration.ZERO);
+
+        RotationResult result = store.rotateRefresh(jti, UUID.randomUUID().toString(), TTL, Duration.ZERO);
+
+        assertThat(result).isEqualTo(new RotationResult.Reused(data.familyId()));
+    }
+
+    @Test
+    void the_grace_entry_expires_with_the_given_grace() {
+        String jti = UUID.randomUUID().toString();
+        save(jti);
+
+        rotate(jti);
+
+        assertThat(redis.getExpire("rotado:gracia:refresh:" + jti, TimeUnit.SECONDS))
+                .isPositive().isLessThanOrEqualTo(GRACE.toSeconds());
+    }
+
+    @Test
     void an_unknown_token_is_reported_as_unknown() {
-        RotationResult result = store.rotateRefresh(UUID.randomUUID().toString(), TTL);
+        RotationResult result = rotate(UUID.randomUUID().toString());
 
         assertThat(result).isEqualTo(new RotationResult.Unknown());
     }
@@ -64,7 +108,7 @@ class RefreshRotationStoreIT extends AbstractIntegrationTest {
         String jti = UUID.randomUUID().toString();
         save(jti);
 
-        store.rotateRefresh(jti, TTL);
+        rotate(jti);
 
         assertThat(redis.getExpire("rotado:refresh:" + jti, TimeUnit.SECONDS))
                 .isPositive().isLessThanOrEqualTo(TTL.toSeconds());
@@ -74,9 +118,9 @@ class RefreshRotationStoreIT extends AbstractIntegrationTest {
     void a_crafted_jti_cannot_read_the_marker_as_a_refresh_token() {
         String jti = UUID.randomUUID().toString();
         save(jti);
-        store.rotateRefresh(jti, TTL);
+        rotate(jti);
 
         // "rotado:<jti>" must not resolve to the marker: it would be read as JSON.
-        assertThat(store.rotateRefresh("rotado:" + jti, TTL)).isEqualTo(new RotationResult.Unknown());
+        assertThat(rotate("rotado:" + jti)).isEqualTo(new RotationResult.Unknown());
     }
 }

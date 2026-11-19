@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventWire;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationLogoUrls;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
@@ -25,16 +27,17 @@ public class TestResetSpy extends NotificationEventPublisher {
 
     private volatile String lastLink;
 
-    public TestResetSpy(AccountEventPublisher outbox, KafkaTopicsProperties topics, NotificationEventWire wire) {
-        super(outbox, topics, wire);
+    public TestResetSpy(AccountEventPublisher outbox, KafkaTopicsProperties topics, NotificationEventWire wire,
+                        OrganizationRepository organizations, OrganizationLogoUrls logoUrls) {
+        super(outbox, topics, wire, organizations, logoUrls);
     }
 
     @Override
-    public void send(EmailType type, UUID userId, String to, Map<String, Object> variables) {
+    public UUID send(EmailType type, UUID userId, String to, Map<String, Object> variables) {
         if (type == EmailType.RESET_PASSWORD) {
             this.lastLink = (String) variables.get("enlace");
         }
-        super.send(type, userId, to, variables);
+        return super.send(type, userId, to, variables);
     }
 
     /** The token inside the captured link, or null if nothing was captured yet. */
@@ -52,8 +55,9 @@ public class TestResetSpy extends NotificationEventPublisher {
     @TestConfiguration
     public static class Config {
         @Bean @Primary
-        TestResetSpy spy(AccountEventPublisher outbox, KafkaTopicsProperties topics, NotificationEventWire wire) {
-            return new TestResetSpy(outbox, topics, wire);
+        TestResetSpy spy(AccountEventPublisher outbox, KafkaTopicsProperties topics, NotificationEventWire wire,
+                         OrganizationRepository organizations, OrganizationLogoUrls logoUrls) {
+            return new TestResetSpy(outbox, topics, wire, organizations, logoUrls);
         }
     }
 }

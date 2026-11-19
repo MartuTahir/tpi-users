@@ -27,6 +27,9 @@ public final class TokenClaims {
     /** Claim {@code type} value for assessment tokens. */
     private static final String TYPE_ASSESSMENT = "assessment";
 
+    /** Claim {@code type} value for refresh tokens. */
+    private static final String TYPE_REFRESH = "refresh";
+
     /** Token type: {@code user} or {@code service}. */
     private final String type;
 
@@ -39,6 +42,9 @@ public final class TokenClaims {
     /** Session id for person tokens ({@code sid}). */
     private final String sessionId;
 
+    /** Organization of a person or service token, absent for platform or orgless identities. */
+    private final String organizationId;
+
     /** Account status for person tokens ({@code est}). */
     private final String accountStatus;
 
@@ -47,6 +53,9 @@ public final class TokenClaims {
 
     /** Whether onboarding is still pending ({@code onb}). */
     private final Boolean onboardingPending;
+
+    /** Whether this person token represents temporary support access. */
+    private final boolean support;
 
     /** Destination audience for service tokens. */
     private final String audience;
@@ -74,9 +83,11 @@ public final class TokenClaims {
         this.subject = builder.subject;
         this.roles = builder.roles;
         this.sessionId = builder.sessionId;
+        this.organizationId = builder.organizationId;
         this.accountStatus = builder.accountStatus;
         this.passwordChangeRequired = builder.passwordChangeRequired;
         this.onboardingPending = builder.onboardingPending;
+        this.support = builder.support;
         this.audience = builder.audience;
         this.scope = builder.scope;
         this.onBehalfOf = builder.onBehalfOf;
@@ -103,12 +114,51 @@ public final class TokenClaims {
             AccountStatus accountStatus,
             boolean passwordChangeRequired,
             boolean onboardingPending) {
+        return forPerson(subject, roles, sessionId, accountStatus, passwordChangeRequired,
+                onboardingPending, null);
+    }
+
+    /** Starts a person token builder scoped to one organization, or platform when null.
+     *
+     * @param subject user subject
+     * @param roles user roles
+     * @param sessionId active session identifier
+     * @param accountStatus current account status
+     * @param passwordChangeRequired whether a password change is required
+     * @param onboardingPending whether onboarding remains pending
+     * @param organizationId organization scope, or null for platform accounts
+     * @return a builder prefilled with the person token claims
+     */
+    public static Builder forPerson(UUID subject, List<Role> roles, String sessionId,
+                                    AccountStatus accountStatus, boolean passwordChangeRequired,
+                                    boolean onboardingPending, UUID organizationId) {
         Builder builder = new Builder(TYPE_USER, Objects.requireNonNull(subject, "subject").toString());
         builder.roles = Objects.requireNonNull(roles, "roles").stream().map(Enum::name).toList();
         builder.sessionId = Objects.requireNonNull(sessionId, "sessionId");
         builder.accountStatus = Objects.requireNonNull(accountStatus, "accountStatus").name();
         builder.passwordChangeRequired = passwordChangeRequired;
         builder.onboardingPending = onboardingPending;
+        if (organizationId != null) {
+            builder.organizationId = organizationId.toString();
+        }
+        return builder;
+    }
+
+    /** Starts a signed refresh-token claim set.
+     *
+     * @param subject user subject
+     * @param sessionId active session identifier
+     * @param organizationId organization scope, or null for platform accounts
+     * @param jti unique refresh-token identifier
+     * @return a builder prefilled with the refresh token claims
+     */
+    public static Builder forRefresh(UUID subject, String sessionId, UUID organizationId, String jti) {
+        Builder builder = new Builder(TYPE_REFRESH, Objects.requireNonNull(subject, "subject").toString());
+        builder.sessionId = Objects.requireNonNull(sessionId, "sessionId");
+        if (organizationId != null) {
+            builder.organizationId = organizationId.toString();
+        }
+        builder.jwtId = Objects.requireNonNull(jti, "jti");
         return builder;
     }
 
@@ -176,13 +226,17 @@ public final class TokenClaims {
                         ? expiresAt : now.plus(Objects.requireNonNull(lifetime, "lifetime"))));
 
         if (TYPE_USER.equals(type)) {
-            claims.claim("roles", roles)
-                    .claim("sid", sessionId)
-                    .claim("est", accountStatus)
-                    .claim("pwd", passwordChangeRequired)
-                    .claim("onb", onboardingPending);
+            addUserClaims(claims);
+        } else if (TYPE_REFRESH.equals(type)) {
+            claims.claim("sid", sessionId);
+            if (organizationId != null) {
+                claims.claim("org_id", organizationId);
+            }
         } else if (TYPE_SERVICE.equals(type)) {
             claims.claim("roles", roles).audience(audience).claim("scope", scope);
+            if (organizationId != null) {
+                claims.claim("org_id", organizationId);
+            }
             if (onBehalfOf != null) {
                 claims.claim("on_behalf_of", onBehalfOf);
             }
@@ -191,6 +245,20 @@ public final class TokenClaims {
         }
 
         return claims.build();
+    }
+
+    private void addUserClaims(JWTClaimsSet.Builder claims) {
+        claims.claim("roles", roles)
+                .claim("sid", sessionId)
+                .claim("est", accountStatus)
+                .claim("pwd", passwordChangeRequired)
+                .claim("onb", onboardingPending);
+        if (organizationId != null) {
+            claims.claim("org_id", organizationId);
+        }
+        if (support) {
+            claims.claim("support", true);
+        }
     }
 
     /**
@@ -271,6 +339,9 @@ public final class TokenClaims {
         /** Session id for person tokens ({@code sid}). */
         private String sessionId;
 
+        /** Organization id for person, refresh and service tokens. */
+        private String organizationId;
+
         /** Account status for person tokens ({@code est}). */
         private String accountStatus;
 
@@ -279,6 +350,9 @@ public final class TokenClaims {
 
         /** Whether onboarding is still pending ({@code onb}). */
         private Boolean onboardingPending;
+
+        /** Whether the person token represents temporary support access. */
+        private boolean support;
 
         /** Destination audience for service tokens. */
         private String audience;
@@ -307,10 +381,10 @@ public final class TokenClaims {
         }
 
         /**
-         * Sets the acting user for a service token.
-         * @param actor acting user id, or {@code null} to clear
-         * @return this builder
-         */
+     * Sets the acting user for a service token.
+     * @param actor acting user id, or {@code null} to clear
+     * @return this builder
+     */
         @SuppressWarnings("PMD.NullAssignment")
         public Builder withOnBehalfOf(UUID actor) {
             if (!TYPE_SERVICE.equals(type)) {
@@ -321,22 +395,47 @@ public final class TokenClaims {
             return this;
         }
 
-        /**
-         * Overrides the randomly generated JWT id.
-         *
-         * @param jti the JWT id to embed
+        /** Sets the organization context for a service token.
+         * @param organization organization being asserted, or null for orgless token
          * @return this builder
          */
+        @SuppressWarnings("PMD.NullAssignment") // Intentional: a null organization clears the claim.
+        public Builder withOrganizationId(UUID organization) {
+            if (!TYPE_SERVICE.equals(type)) {
+                throw new IllegalStateException("org_id on service tokens only applies to service tokens");
+            }
+            this.organizationId = organization == null ? null : organization.toString();
+            return this;
+        }
+
+        /**
+     * Overrides the randomly generated JWT id.
+     *
+     * @param jti the JWT id to embed
+     * @return this builder
+     */
         public Builder withJti(String jti) {
             this.jwtId = Objects.requireNonNull(jti, "jwtId");
             return this;
         }
 
-        /**
-         * Builds an immutable {@link TokenClaims} from the current state.
+        /** Marks a person token as temporary support access.
          *
-         * @return the claim set holder
+         * @return this builder
          */
+        public Builder withSupport() {
+            if (!TYPE_USER.equals(type)) {
+                throw new IllegalStateException("support only applies to person tokens");
+            }
+            this.support = true;
+            return this;
+        }
+
+        /**
+     * Builds an immutable {@link TokenClaims} from the current state.
+     *
+     * @return the claim set holder
+     */
         public TokenClaims build() {
             return new TokenClaims(this);
         }

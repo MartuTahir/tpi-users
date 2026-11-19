@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.entities.ServiceClient;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.ServiceClientRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AssessmentTokenAudit;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AssessmentTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.ServiceClientService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.SessionManagementService;
@@ -48,11 +49,13 @@ class AuthRuleErrorsTest {
 
     private AssessmentTokenService assessment() {
         JwtProperties jwt = new JwtProperties("users-service", Duration.ofMinutes(10),
-                Duration.ofDays(7), Duration.ofMinutes(5), Duration.ofHours(8), "key", "jwks", "kid");
+                Duration.ofDays(7), Duration.ofMinutes(5), Duration.ofHours(8), "key", "jwks", "kid",
+                Duration.ofSeconds(30));
         when(repository.findByClientIdAndDeletedAtIsNull(CLIENT_ID)).thenReturn(Optional.of(
                 ServiceClient.create(CLIENT_ID, "hash", "test", Set.of("assessment.ingest"), Set.of("assessment"))));
         return new AssessmentTokenService(repository, mock(TokenService.class), new ScopeCatalog(CATALOG), jwt,
-                mock(AssessmentRevocationStore.class), Clock.fixed(NOW, ZoneOffset.UTC));
+                mock(AssessmentRevocationStore.class), Clock.fixed(NOW, ZoneOffset.UTC),
+                mock(AssessmentTokenAudit.class));
     }
 
     @Test

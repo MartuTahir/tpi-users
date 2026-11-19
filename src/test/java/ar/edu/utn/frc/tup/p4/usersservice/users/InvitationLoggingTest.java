@@ -1,12 +1,17 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenSpec;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.BackofficeParameterClient;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.ParameterValue;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
+import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterCheck;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
@@ -16,6 +21,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.CohortInvitationListen
 import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.CourseEventPoisonException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.ThrowableProxyUtil;
@@ -36,10 +42,12 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 /**
@@ -53,14 +61,17 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
     private static final String BASE = "/api/users/public/invitations";
     private static final String PASSWORD = "Invitacion2026!";
     private static final String CODE = "PROG4-2026";
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     @LocalServerPort int port;
     @Autowired CohortInvitationListener listener;
     @Autowired InvitationTokenService tokens;
     @Autowired UserRepository repo;
+    @Autowired OrganizationRepository organizations;
     @Autowired OutboxRepository outbox;
     @Autowired ObjectMapper mapper;
     @Autowired TermsVersionRepository terms;
+    @MockitoBean BackofficeParameterClient backoffice;
 
     /** Reads the live version dynamically; see RegistrationIT for why. */
     private String currentTermsVersion() {
@@ -73,6 +84,8 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
 
     @BeforeEach
     void attachAppender() {
+        when(backoffice.fetchDomainParameter(any()))
+                .thenReturn(Optional.of(new ParameterValue(List.of(), 1)));
         root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
         appender = new ListAppender<>();
         appender.start();
@@ -85,7 +98,11 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
     }
 
     private String uniqueEmail(String prefix) {
-        return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
+        return prefix + "-" + UUID.randomUUID() + "@frc.utn.edu.ar";
+    }
+
+    private Organization tup() {
+        return organizations.findBySlugAndStatus("tup", Organization.Status.ACTIVE).orElseThrow();
     }
 
     private HttpResponse<String> post(String path, String body) throws Exception {
@@ -123,7 +140,7 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
     @Test
     void the_listener_logs_neither_the_token_nor_the_email_nor_the_link() {
         String email = uniqueEmail("log-listener");
-        User u = User.create("Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
+        User u = User.createForOrganization(TUP_ID, "Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         repo.saveAndFlush(u);
         UUID cohort = UUID.randomUUID();
@@ -131,7 +148,7 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
         String event = """
                {"event_id":"%s","event_type":"COHORT_INVITATIONS_REQUESTED","event_version":1,
                 "timestamp":"2026-10-06T12:00:00Z","producer":"tema-02-cursos-matricula",
-                "payload":{"batch_id":"%s","course_cohort_id":"%s","course_name":"Programacion IV",
+                "payload":{"batch_id":"%s","course_cohort_id":"%s","course_name":"Programacion IV","organization_id":"00000000-0000-4000-8000-000000000001",
                            "link_ttl_seconds":604800,"resend":false,
                            "entries":[{"roster_entry_id":"%s","email":"%s"}]}}
                """.formatted(UUID.randomUUID(), UUID.randomUUID(), cohort, entry, email);
@@ -177,22 +194,25 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
     @Test
     void register_verify_and_redeem_log_no_token_email_link_or_code() throws Exception {
         String email = uniqueEmail("log-flow");
-        String token = tokens.issueOrReuse(UUID.randomUUID(), email, UUID.randomUUID(),
-                InvitationKind.NEW, "Programacion IV", Duration.ofHours(72), false).secret();
+        String token = tokens.issueOrReuse(new InvitationTokenSpec(UUID.randomUUID(), email, UUID.randomUUID(),
+                InvitationKind.NEW, "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
 
         String registerBody = """
                {"token":"%s","first_names":"Ana","last_names":"Perez","legajo":"%s",
-                "password":"%s","terms_version":"%s"}
+                "password":"%s","terms_version":"%s","organization_slug":"tup"}
                """.formatted(token, "L" + UUID.randomUUID().toString().substring(0, 10), PASSWORD,
                 currentTermsVersion());
         assertThat(post(BASE + "/register", registerBody).statusCode()).isEqualTo(200);
-        User created = repo.findByEmailIn(List.of(email)).get(0);
+        User created = repo.findByOrganizationIdAndEmailIn(tup().getId(), List.of(email)).get(0);
         String code = otpCode(created.getId());
         assertThat(post(BASE + "/verify-otp",
-                "{\"token\":\"" + token + "\",\"code\":\"" + code + "\"}").statusCode()).isEqualTo(200);
-        when(roster.check(CODE, email)).thenReturn(RosterMembership.MEMBER);
+                "{\"token\":\"" + token + "\",\"code\":\"" + code
+                        + "\",\"organization_slug\":\"tup\"}").statusCode()).isEqualTo(200);
+        when(roster.checkScoped(CODE, email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
         assertThat(post(BASE + "/redeem",
-                "{\"token\":\"" + token + "\",\"invitation_code\":\"" + CODE + "\"}")
+                "{\"token\":\"" + token + "\",\"invitation_code\":\"" + CODE
+                        + "\",\"organization_slug\":\"tup\"}")
                 .statusCode()).isEqualTo(200);
 
         assertNoSecretWasLogged(email, token, code, CODE);

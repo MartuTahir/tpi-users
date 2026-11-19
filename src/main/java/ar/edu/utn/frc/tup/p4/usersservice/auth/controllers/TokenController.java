@@ -66,14 +66,19 @@ public class TokenController {
                         `grant_type` accepts only `client_credentials`. Any other value produces
                         400, not 501: the request is outside this endpoint's contract, rather
                         than an unimplemented feature. Assessment scopes are issued only through
-                        `/auth/assessment-tokens` and are rejected here.""")
+                        `/auth/assessment-tokens` and are rejected here. An optional `on_behalf_of`
+                        UUID is accepted only for clients granted the internal
+                        `users.authz.on-behalf-of` client scope, and the actor account must be active.
+                        An optional `organization_id` adds a signed `org_id` claim only when the
+                        generated client registry permits the audience and all requested scopes.""")
     @ApiResponse(responseCode = "200", description = """
              Token issued. The body contains `access_token`, `token_type` (`Bearer`), and
              `expires_in` in seconds.""")
     @ApiResponse(responseCode = "400", description = """
              `type`: `validation`. Unsupported `grant_type`, empty `scope`, or a `scope` or
-             `audience` that is not enabled for the client. Assessment scopes are not available
-             through `client_credentials`.""",
+             `audience` that is not enabled for the client, or an `on_behalf_of` request from a
+             client without delegation grant or for a non-active actor. Assessment scopes are not
+             available through `client_credentials`.""",
             content = @Content(mediaType = "application/problem+json",
                     schema = @Schema(ref = "#/components/schemas/ProblemDetail")))
     @ApiResponse(responseCode = "401", description = """
@@ -92,7 +97,9 @@ public class TokenController {
                 request.clientId(),
                 request.clientSecret(),
                 request.scope(),
-                request.audience());
+                request.audience(),
+                request.onBehalfOf(),
+                request.organizationId());
         // From the config, NOT a literal: with a hardcoded 300 the response
         // keeps claiming five minutes after someone raises users.jwt.service-ttl,
         // and the client caches a token past its exp on the word of this field.

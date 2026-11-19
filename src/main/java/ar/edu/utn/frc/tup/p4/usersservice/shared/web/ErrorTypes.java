@@ -9,6 +9,8 @@ public final class ErrorTypes {
 
     /** Request validation failed. */
     public static final URI VALIDATION               = URI.create(BASE + "validation");
+    /** Ephemeral Notes storage could not be used safely. */
+    public static final URI NOTES_UNAVAILABLE = URI.create(BASE + "notes-unavailable");
     /** Request Content-Type is not supported by the endpoint. */
     public static final URI UNSUPPORTED_MEDIA_TYPE   = URI.create(BASE + "unsupported-media-type");
     /** A whitelist request has passed its authoritative deadline. */
@@ -36,6 +38,8 @@ public final class ErrorTypes {
     public static final URI ROUTE_NOT_FOUND         = URI.create(BASE + "route-not-found");
     /** The account is not active. */
     public static final URI PENDING_ACCOUNT         = URI.create(BASE + "pending-account");
+    /** A platform operator suspended the account; it may not sign in until reactivated. */
+    public static final URI ACCOUNT_SUSPENDED       = URI.create(BASE + "account-suspended");
     /** The account must change its password before continuing. */
     public static final URI PASSWORD_CHANGE_REQUIRED = URI.create(BASE + "password-change-required");
     /** The account must finish first-login onboarding. */
@@ -46,8 +50,28 @@ public final class ErrorTypes {
     public static final URI ENDPOINT_REMOVED           = URI.create(BASE + "endpoint-removed");
     /** The authenticated identity cannot perform the operation. */
     public static final URI ACCESS_DENIED          = URI.create(BASE + "access-denied");
+    /** A tenant request asserted an organization different from the signed header. */
+    public static final URI ORGANIZATION_MISMATCH = URI.create(BASE + "organization-mismatch");
+    /** A tenant service request did not carry its signed organization context. */
+    public static final URI ORGANIZATION_REQUIRED = URI.create(BASE + "organization-required");
     /** The operation would remove the last active administrator. */
     public static final URI LAST_ADMIN             = URI.create(BASE + "last-admin");
+    /** A change would give someone a permission the actor does not hold. */
+    public static final URI PERMISSION_ESCALATION   = URI.create(BASE + "permission-escalation");
+    /** A permission code that the catalogue does not declare. */
+    public static final URI UNKNOWN_PERMISSION      = URI.create(BASE + "unknown-permission");
+    /** A permission whose scope the account cannot hold. */
+    public static final URI PERMISSION_WRONG_SCOPE  = URI.create(BASE + "permission-wrong-scope");
+    /** The change would leave an organization without an administrator. */
+    public static final URI LAST_ORG_ADMIN          = URI.create(BASE + "last-org-admin");
+    /** The change clashes with the current state of packs or assignments. */
+    public static final URI PERMISSION_CONFLICT     = URI.create(BASE + "permission-conflict");
+    /** Another live pack of the same scope already has that name. */
+    public static final URI PERMISSION_PACK_NAME_TAKEN = URI.create(BASE + "permission-pack-name-taken");
+    /** Another organization already has that name. */
+    public static final URI ORGANIZATION_NAME_TAKEN = URI.create(BASE + "organization-name-taken");
+    /** Another organization already has that slug. */
+    public static final URI ORGANIZATION_SLUG_TAKEN = URI.create(BASE + "organization-slug-taken");
     /** The requested account-state transition is not permitted. */
     public static final URI INVALID_TRANSITION      = URI.create(BASE + "invalid-transition");
     /** The email address is already assigned to an active record. */
@@ -109,6 +133,10 @@ public final class ErrorTypes {
     public static final URI BANNER_NOT_UPLOADED      = URI.create(BASE + "banner-not-uploaded");
     /** Another banner change for the same user was saved first. */
     public static final URI BANNER_CONFLICT          = URI.create(BASE + "banner-conflict");
+    /** The organization logo content type, size or bytes are not allowed. */
+    public static final URI INVALID_LOGO             = URI.create(BASE + "invalid-logo");
+    /** The organization logo object was never uploaded (or the upload URL expired). */
+    public static final URI LOGO_NOT_UPLOADED        = URI.create(BASE + "logo-not-uploaded");
     /** The object storage is not configured or did not respond. */
     public static final URI STORAGE_UNAVAILABLE      = URI.create(BASE + "storage-unavailable");
     /** The asset type or size is not allowed, or its bytes do not match. */
@@ -132,12 +160,16 @@ public final class ErrorTypes {
     public static final URI INVALID_INVITATION       = URI.create(BASE + "invalid-invitation");
     /** The invitation is burned after exhausting its wrong-code budget. */
     public static final URI INVITATION_LOCKED        = URI.create(BASE + "invitation-locked");
+    /** An invitation can no longer be completed as it was issued: ask for a new one. */
+    public static final URI INVITATION_NO_LONGER_VALID = URI.create(BASE + "invitation-no-longer-valid");
     /** Courses did not answer the roster check; the request is retryable. */
     public static final URI COURSE_UNAVAILABLE       = URI.create(BASE + "course-unavailable");
     /** That backup address belongs to another active account. */
     public static final URI SECONDARY_EMAIL_TAKEN    = URI.create(BASE + "secondary-email-taken");
-    /** The address is institutional, a subdomain of one, or the account email. */
+    /** The address is missing. */
     public static final URI INSTITUTIONAL_EMAIL      = URI.create(BASE + "institutional-email");
+    /** The backup address is the same as the account main e-mail. */
+    public static final URI SAME_AS_MAIN_EMAIL       = URI.create(BASE + "same-as-main-email");
     /** A resend was asked for a backup address that is already verified. */
     public static final URI SECONDARY_ALREADY_VERIFIED = URI.create(BASE + "secondary-already-verified");
     /** A resend or confirm was asked and no backup address is stored. */

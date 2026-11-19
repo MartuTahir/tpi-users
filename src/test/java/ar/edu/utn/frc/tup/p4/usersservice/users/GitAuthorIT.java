@@ -29,6 +29,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class GitAuthorIT extends AbstractIntegrationTest {
 
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     @LocalServerPort int port;
     @Autowired UserRepository users;
     @Autowired GitProviderLinkRepository links;
@@ -38,8 +40,8 @@ class GitAuthorIT extends AbstractIntegrationTest {
 
     @BeforeEach
     void seedUser() {
-        User user = User.create("Ana", "Perez", "git-author-" + UUID.randomUUID() + "@utn.edu.ar",
-                "$2a$12$h", Role.STUDENT, "v1");
+        User user = User.createForOrganization(TUP_ID, "Ana", "Perez",
+                "git-author-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", Role.STUDENT, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
         user.completeOnboarding(true);
         user.clearFirstLogin();
@@ -51,6 +53,7 @@ class GitAuthorIT extends AbstractIntegrationTest {
                 .uri(URI.create("http://localhost:" + port + "/api/users/profile/" + target + "/git-author"))
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
                 .header(IdentityHeaders.SERVICE_ID, "practical-challenge-service")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.SERVICE_SCOPES, scopes)
                 .GET();
         return HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofString());

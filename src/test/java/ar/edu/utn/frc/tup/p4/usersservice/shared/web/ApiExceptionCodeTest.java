@@ -41,6 +41,10 @@ class ApiExceptionCodeTest {
                 new Case(ApiException.invalidCode(), "invalid-code", UsersErrorCode.USERS_INVALID_CODE, 400),
                 new Case(ApiException.pendingAccount(AccountStatus.PENDING_COURSE), "pending-account",
                         UsersErrorCode.USERS_PENDING_ACCOUNT, 403),
+                new Case(ApiException.accountSuspended(), "account-suspended",
+                        UsersErrorCode.USERS_ACCOUNT_SUSPENDED, 403),
+                new Case(ApiException.forAccountStatus(AccountStatus.SUSPENDED), "account-suspended",
+                        UsersErrorCode.USERS_ACCOUNT_SUSPENDED, 403),
                 new Case(ApiException.passwordChangeRequired(), "password-change-required",
                         UsersErrorCode.USERS_PASSWORD_CHANGE_REQUIRED, 403),
                 new Case(ApiException.onboardingPending(), "onboarding-pending",
@@ -50,7 +54,27 @@ class ApiExceptionCodeTest {
                 new Case(ApiException.endpointRemoved(), "endpoint-removed",
                         UsersErrorCode.USERS_ENDPOINT_REMOVED, 410),
                 new Case(ApiException.accessDenied(), "access-denied", UsersErrorCode.FORBIDDEN, 403),
+                new Case(ApiException.organizationRequired(), "organization-required",
+                        UsersErrorCode.ORGANIZATION_REQUIRED, 403),
+                new Case(ApiException.conflict("x"), "conflict", UsersErrorCode.CONFLICT, 409),
                 new Case(ApiException.lastAdmin(), "last-admin", UsersErrorCode.USERS_LAST_ADMIN, 409),
+                new Case(ApiException.permissionEscalation(), "permission-escalation",
+                        UsersErrorCode.USERS_PERMISSION_ESCALATION, 403),
+                new Case(ApiException.unknownPermission(), "unknown-permission",
+                        UsersErrorCode.USERS_UNKNOWN_PERMISSION, 422),
+                new Case(ApiException.unknownBasePackPermission(), "unknown-permission",
+                        UsersErrorCode.USERS_UNKNOWN_PERMISSION, 400),
+                new Case(ApiException.permissionWrongScope(), "permission-wrong-scope",
+                        UsersErrorCode.USERS_PERMISSION_WRONG_SCOPE, 422),
+                new Case(ApiException.lastOrgAdmin(), "last-org-admin", UsersErrorCode.USERS_LAST_ORG_ADMIN, 409),
+                new Case(ApiException.permissionConflict(), "permission-conflict",
+                        UsersErrorCode.USERS_PERMISSION_CONFLICT, 409),
+                new Case(ApiException.permissionPackNameTaken(), "permission-pack-name-taken",
+                        UsersErrorCode.USERS_PERMISSION_PACK_NAME_TAKEN, 409),
+                new Case(ApiException.organizationNameTaken(), "organization-name-taken",
+                        UsersErrorCode.USERS_ORGANIZATION_NAME_TAKEN, 409),
+                new Case(ApiException.organizationSlugTaken(), "organization-slug-taken",
+                        UsersErrorCode.USERS_ORGANIZATION_SLUG_TAKEN, 409),
                 new Case(ApiException.duplicateEmail(), "duplicate-email", UsersErrorCode.USERS_DUPLICATE_EMAIL, 409),
                 new Case(ApiException.alreadyRegistered(), "already-registered",
                         UsersErrorCode.USERS_ALREADY_REGISTERED, 409),
@@ -95,7 +119,12 @@ class ApiExceptionCodeTest {
                 new Case(ApiException.bannerNotUploaded(), "banner-not-uploaded",
                         UsersErrorCode.USERS_BANNER_NOT_UPLOADED, 404),
                 new Case(ApiException.bannerConflict(), "banner-conflict", UsersErrorCode.USERS_BANNER_CONFLICT, 409),
+                new Case(ApiException.invalidLogo("x"), "invalid-logo", UsersErrorCode.USERS_INVALID_LOGO, 400),
+                new Case(ApiException.logoNotUploaded(), "logo-not-uploaded",
+                        UsersErrorCode.USERS_LOGO_NOT_UPLOADED, 400),
                 new Case(ApiException.storageUnavailable(), "storage-unavailable",
+                        UsersErrorCode.SERVICE_UNAVAILABLE, 503),
+                new Case(ApiException.backofficeUnavailable(), "service-unavailable",
                         UsersErrorCode.SERVICE_UNAVAILABLE, 503),
                 new Case(ApiException.invalidAsset("x"), "invalid-asset", UsersErrorCode.USERS_INVALID_ASSET, 400),
                 new Case(ApiException.assetNotUploaded(), "asset-not-uploaded",
@@ -110,12 +139,18 @@ class ApiExceptionCodeTest {
                         UsersErrorCode.USERS_INVALID_INVITATION, 404),
                 new Case(ApiException.invitationLocked(), "invitation-locked",
                         UsersErrorCode.USERS_INVITATION_LOCKED, 409),
+                new Case(ApiException.invitationNoLongerValid(), "invitation-no-longer-valid",
+                        UsersErrorCode.USERS_INVITATION_NO_LONGER_VALID, 409),
                 new Case(ApiException.courseUnavailable(), "course-unavailable",
                         UsersErrorCode.SERVICE_UNAVAILABLE, 503),
+                new Case(ApiException.notesUnavailable(), "notes-unavailable",
+                        UsersErrorCode.USERS_NOTES_UNAVAILABLE, 503),
                 new Case(ApiException.secondaryEmailTaken(), "secondary-email-taken",
                         UsersErrorCode.USERS_SECONDARY_EMAIL_TAKEN, 409),
                 new Case(ApiException.institutionalEmail(), "institutional-email",
                         UsersErrorCode.USERS_INSTITUTIONAL_EMAIL, 400),
+                new Case(ApiException.sameAsMainEmail(), "same-as-main-email",
+                        UsersErrorCode.USERS_SAME_AS_MAIN_EMAIL, 400),
                 new Case(ApiException.secondaryAlreadyVerified(), "secondary-already-verified",
                         UsersErrorCode.USERS_SECONDARY_ALREADY_VERIFIED, 409),
                 new Case(ApiException.secondaryNotFound(), "secondary-not-found",
@@ -191,6 +226,7 @@ class ApiExceptionCodeTest {
                 new Case(ApiException.containsHtml("x", "f"), VALIDATION, UsersErrorCode.VALIDATION_ERROR, 400),
                 new Case(ApiException.passwordTooCommon("x"), VALIDATION, UsersErrorCode.VALIDATION_ERROR, 400),
                 new Case(ApiException.passwordMismatch("x"), VALIDATION, UsersErrorCode.VALIDATION_ERROR, 400),
+                new Case(ApiException.passwordSameAsCurrent("x"), VALIDATION, UsersErrorCode.VALIDATION_ERROR, 400),
                 new Case(ApiException.termsVersionOutdated("x", "v1"), VALIDATION,
                         UsersErrorCode.USERS_TERMS_VERSION_OUTDATED, 400),
                 new Case(ApiException.cannotDeactivateSelf("x", "ADMIN"), VALIDATION,
@@ -213,6 +249,8 @@ class ApiExceptionCodeTest {
                         UsersErrorCode.USERS_INVALID_AVATAR, 400),
                 new Case(ApiException.invalidBanner("x", rejection), "invalid-banner",
                         UsersErrorCode.USERS_INVALID_BANNER, 400),
+                new Case(ApiException.invalidLogo("x", rejection), "invalid-logo",
+                        UsersErrorCode.USERS_INVALID_LOGO, 400),
                 new Case(ApiException.invalidAsset("x", rejection), "invalid-asset",
                         UsersErrorCode.USERS_INVALID_ASSET, 400));
     }
@@ -241,7 +279,8 @@ class ApiExceptionCodeTest {
                 .filter(m -> m.getReturnType() == ApiException.class)
                 .count();
 
-        // googleNotLinked and googleLinkNotFound are two factories of the same code; every other row is one.
+        // googleNotLinked and googleLinkNotFound are two factories of the same code, and so are unknownPermission
+        // and unknownBasePackPermission; every other row is one.
         assertThat((long) allCases().size()).isEqualTo(factories);
     }
 
@@ -249,6 +288,10 @@ class ApiExceptionCodeTest {
     void the_status_a_code_is_normally_answered_with_matches_its_factories_except_the_two_google_ones() {
         for (Case c : allCases()) {
             if (c.code() == UsersErrorCode.USERS_GOOGLE_NOT_LINKED && c.status() == 404) {
+                continue;
+            }
+            // A base pack edit names the code in its path, so an unknown one is a malformed request there.
+            if (c.code() == UsersErrorCode.USERS_UNKNOWN_PERMISSION && c.status() == 400) {
                 continue;
             }
             assertThat(c.code().defaultStatus().value()).as("default status of %s", c.code()).isEqualTo(c.status());

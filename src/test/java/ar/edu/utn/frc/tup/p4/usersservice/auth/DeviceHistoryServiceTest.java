@@ -6,6 +6,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.services.DeviceHistoryService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.DeviceHistoryStore;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.config.DeviceHistoryProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.ParameterCatalog;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParameters;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParametersFixture;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.IntegerParameterValue;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.OrganizationResourcePolicy;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
@@ -38,9 +45,11 @@ class DeviceHistoryServiceTest {
     /** In-memory pairs: user to device to first seen, as the Redis store keeps them. */
     static class FakeStore implements DeviceHistoryStore {
         final Map<UUID, Map<String, Instant>> byUser = new HashMap<>();
+        Duration lastRetention;
 
         @Override
         public void record(UUID userId, String deviceId, Instant now, Duration retention) {
+            lastRetention = retention;
             byUser.computeIfAbsent(userId, id -> new HashMap<>()).putIfAbsent(deviceId, now);
         }
 
@@ -64,8 +73,10 @@ class DeviceHistoryServiceTest {
     FakeStore store = new FakeStore();
     TokenStore sessions = mock(TokenStore.class);
     DeviceHistoryProperties props = new DeviceHistoryProperties(Duration.ofDays(730), Duration.ofDays(730), 2);
+    DynamicParameters parameters = DynamicParametersFixture.of(Duration.ofDays(7), Duration.ofDays(7),
+            Duration.ofHours(168), Duration.ofDays(730), Duration.ofDays(7));
     DeviceHistoryService service = new DeviceHistoryService(store, sessions, props,
-            Clock.fixed(NOW, ZoneOffset.UTC));
+            Clock.fixed(NOW, ZoneOffset.UTC), parameters);
 
     UUID student = UUID.randomUUID();
 
@@ -204,6 +215,42 @@ class DeviceHistoryServiceTest {
     }
 
     @Test
+    void third_party_device_history_and_class_inputs_are_limited_to_the_organization() {
+        UUID organizationId = UUID.randomUUID();
+        User current = account(organizationId, "current@example.test");
+        User classmate = account(organizationId, "classmate@example.test");
+        User cohortStudent = account(organizationId, "cohort@example.test");
+        User otherOrganizationStudent = account(UUID.randomUUID(), "other@example.test");
+        OrganizationResourcePolicy resourcePolicy = mock(OrganizationResourcePolicy.class);
+        when(sessions.findSession(current.getId(), SID)).thenReturn(Optional.empty());
+        when(resourcePolicy.existingUserIds(eq(organizationId), any()))
+                .thenAnswer(invocation -> {
+                    @SuppressWarnings("unchecked")
+                    java.util.Collection<UUID> requested = invocation.getArgument(1);
+                    return List.of(current, classmate, cohortStudent).stream()
+                            .map(User::getId).filter(requested::contains).toList();
+                });
+        store.byUser.put(current.getId(), new HashMap<>(Map.of(DEVICE, NOW.minusSeconds(1))));
+        store.byUser.put(classmate.getId(), new HashMap<>(Map.of(DEVICE, NOW.minusSeconds(2))));
+        store.byUser.put(cohortStudent.getId(), new HashMap<>(Map.of(DEVICE, NOW.minusSeconds(3))));
+        store.byUser.put(otherOrganizationStudent.getId(),
+                new HashMap<>(Map.of(DEVICE, NOW.minusSeconds(4))));
+        DeviceHistoryService scoped = new DeviceHistoryService(store, sessions, props,
+                Clock.fixed(NOW, ZoneOffset.UTC), resourcePolicy, parameters);
+        DeviceSignalsRequest request = new DeviceSignalsRequest(current.getId(), DEVICE, SID,
+                List.of(classmate.getId(), otherOrganizationStudent.getId()),
+                List.of(cohortStudent.getId(), otherOrganizationStudent.getId()));
+
+        DeviceSignalsResponse response = scoped.signals(request, organizationId);
+
+        assertThat(response.deviceUsedByOtherStudentIds())
+                .containsExactlyInAnyOrder(classmate.getId(), cohortStudent.getId())
+                .doesNotContain(otherOrganizationStudent.getId());
+        assertThat(response.deviceSharedInClassWith()).containsExactly(classmate.getId());
+        assertThat(response.deviceUsedByCohortStudent()).isTrue();
+    }
+
+    @Test
     void without_a_device_only_the_known_devices_are_answered() {
         sessionStartedAt(SESSION_START);
         store.byUser.put(student, new HashMap<>(Map.of(OTHER_DEVICE, NOW.minus(Duration.ofDays(9)))));
@@ -240,8 +287,22 @@ class DeviceHistoryServiceTest {
         DeviceHistoryStore broken = mock(DeviceHistoryStore.class);
         doThrow(new IllegalStateException("redis down")).when(broken).record(any(), any(), any(), any());
         DeviceHistoryService fragile = new DeviceHistoryService(broken, sessions, props,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC), parameters);
 
         assertThatCode(() -> fragile.recordLogin(student, DEVICE)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void a_login_is_kept_for_the_retention_backoffice_sets() {
+        parameters.reconcile(ParameterCatalog.DEVICE_HISTORY_RETENTION_DAYS, new IntegerParameterValue(100, 2));
+
+        service.recordLogin(student, DEVICE);
+
+        assertThat(store.lastRetention).isEqualTo(Duration.ofDays(100));
+    }
+
+    private User account(UUID organizationId, String email) {
+        return User.createForOrganization(organizationId, "Device", "Student", email,
+                "$2a$12$h", Role.STUDENT, "v1");
     }
 }

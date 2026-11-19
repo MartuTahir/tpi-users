@@ -38,21 +38,22 @@ public class TestActivationSpy extends NotificationEventPublisher {
 
     // The parent constructor is unused: all logic is delegated to the real publisher.
     public TestActivationSpy(NotificationEventPublisher real) {
-        super(null, null, null);
+        super(null, null, null, null, null);
         this.real = real;
     }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public void send(EmailType type, UUID userId, String to, Map<String, Object> vars) {
+    public UUID send(EmailType type, UUID userId, String to, Map<String, Object> vars) {
         if (failNext) {
             failNext = false;
             throw new RuntimeException("forced notification failure");
         }
-        real.send(type, userId, to, vars);
+        UUID mailEventId = real.send(type, userId, to, vars);
         if (type == EmailType.ACCOUNT_ACTIVATION) {
             this.latestActivationToken = tokenFrom(vars);
         }
+        return mailEventId;
     }
 
     /**

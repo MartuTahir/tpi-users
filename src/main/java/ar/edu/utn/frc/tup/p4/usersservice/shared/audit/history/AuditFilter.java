@@ -27,6 +27,20 @@ public record AuditFilter(Set<AuditEntityType> entityTypes, UUID entityId, UUID 
     }
 
     /**
+     * Backward-compatible single-kind constructor.
+     * @param entityType one kind, or null for every kind
+     * @param entityId audited row identifier
+     * @param actor actor identifier
+     * @param from inclusive lower time bound
+     * @param to exclusive upper time bound
+     */
+    public AuditFilter(AuditEntityType legacyEntityType, UUID legacyEntityId, UUID legacyActor,
+                       Instant legacyFrom, Instant legacyTo) {
+        this(legacyEntityType == null ? Set.of() : Set.of(legacyEntityType),
+                legacyEntityId, legacyActor, legacyFrom, legacyTo);
+    }
+
+    /**
      * @param type a kind of audited entity
      * @return whether the search covers that kind
      */

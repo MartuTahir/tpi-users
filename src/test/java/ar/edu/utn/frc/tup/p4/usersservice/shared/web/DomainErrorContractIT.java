@@ -1,15 +1,19 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.web;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.support.FakeBackoffice;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -33,7 +37,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * always were.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(FakeBackoffice.Config.class)
 class DomainErrorContractIT extends AbstractIntegrationTest {
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     private static final HttpClient CLIENT = HttpClient.newHttpClient();
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -45,7 +51,10 @@ class DomainErrorContractIT extends AbstractIntegrationTest {
 
     @LocalServerPort int port;
     @Autowired UserRepository users;
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService termsVersions;
     @Autowired JdbcTemplate jdbc;
+    @Autowired FactoryPackSeeder packs;
+    @Autowired InitialPackAssignment initialPacks;
 
     /** Users this test created; only these are retired afterwards, never another class's rows. */
     private final List<UUID> created = new ArrayList<>();
@@ -69,12 +78,14 @@ class DomainErrorContractIT extends AbstractIntegrationTest {
     }
 
     private User activeUser(Role role) {
-        User user = User.create("First", "Last", "domain-" + UUID.randomUUID() + "@utn.edu.ar",
+        User user = User.createForOrganization(TUP_ID, "First", "Last", "domain-" + UUID.randomUUID() + "@frc.utn.edu.ar",
                 "$2a$12$h", role, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
         user.completeOnboarding(true);
         user.clearFirstLogin();
         User saved = users.saveAndFlush(user);
+        packs.seed();
+        initialPacks.forRole(saved.getId(), role);
         created.add(saved.getId());
         return saved;
     }
@@ -91,7 +102,8 @@ class DomainErrorContractIT extends AbstractIntegrationTest {
         return request(path)
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, user.getId().toString())
-                .header(IdentityHeaders.USER_ROLES, user.getRole().name());
+                .header(IdentityHeaders.USER_ROLES, user.getRole().name())
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString());
     }
 
     private JsonNode assertBadRequest(HttpResponse<String> response, String code, String detail) throws IOException {
@@ -103,10 +115,17 @@ class DomainErrorContractIT extends AbstractIntegrationTest {
         return body;
     }
 
+    // The suite shares one database: another class may have published a newer terms version.
+    private String liveTermsVersion() {
+        return termsVersions.getActiveVersion()
+                .map(ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion::getVersionCode).orElseThrow();
+    }
+
     private String registration(String password, String termsVersion) {
-        return "{\"first_names\":\"Ana\",\"last_names\":\"Gomez\",\"legajo\":\"L-" + UUID.randomUUID()
-                + "\",\"email\":\"reg-" + UUID.randomUUID() + "@utn.edu.ar\",\"password\":\"" + password
-                + "\",\"invitation_code\":\"X\",\"terms_version\":\"" + termsVersion + "\"}";
+        return "{\"first_names\":\"Ana\",\"last_names\":\"Gomez\",\"legajo\":\"L-" + UUID.randomUUID().toString().substring(0, 8)
+                + "\",\"email\":\"reg-" + UUID.randomUUID() + "@frc.utn.edu.ar\",\"password\":\"" + password
+                + "\",\"invitation_code\":\"X\",\"terms_version\":\"" + termsVersion
+                + "\",\"organization_slug\":\"tup\"}";
     }
 
     @Test
@@ -162,8 +181,8 @@ class DomainErrorContractIT extends AbstractIntegrationTest {
                 .POST(HttpRequest.BodyPublishers.ofString(registration("a-long-enough-password", "v0"))).build());
 
         JsonNode body = assertBadRequest(response, "USERS_TERMS_VERSION_OUTDATED",
-                "The current Terms and Conditions must be accepted (version v1.0.0).");
-        assertThat(body.get("params").get("currentVersion").asText()).isEqualTo("v1.0.0");
+                "The current Terms and Conditions must be accepted (version " + liveTermsVersion() + ").");
+        assertThat(body.get("params").get("currentVersion").asText()).isEqualTo(liveTermsVersion());
         assertThat(body.get("errors")).isEmpty();
     }
 
@@ -174,7 +193,7 @@ class DomainErrorContractIT extends AbstractIntegrationTest {
 
         HttpResponse<String> response = send(request(REGISTER_STUDENT)
                 .header(CONTENT_TYPE, JSON_TYPE)
-                .POST(HttpRequest.BodyPublishers.ofString(registration(password, "v1.0.0"))).build());
+                .POST(HttpRequest.BodyPublishers.ofString(registration(password, liveTermsVersion()))).build());
 
         JsonNode body = assertBadRequest(response, "VALIDATION_ERROR",
                 "The password cannot exceed 72 bytes. Accented characters take more than one byte.");
