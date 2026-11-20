@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.AgentTokenRevoker;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
@@ -32,14 +33,17 @@ class PasswordServiceChangeTest {
     private CredentialService credentials;
     private TokenStore store;
     private PasswordService service;
+    private AgentTokenRevoker agentTokens;
 
     @BeforeEach
     void setUp() {
         credentials = mock(CredentialService.class);
         store = mock(TokenStore.class);
+        agentTokens = mock(AgentTokenRevoker.class);
         service = new PasswordService(credentials, mock(EphemeralTokenService.class), store,
                 mock(NotificationEventPublisher.class), mock(RateLimitProperties.class),
-                mock(AccountEventPublisher.class), mock(KafkaTopicsProperties.class), "http://front");
+                mock(AccountEventPublisher.class), mock(KafkaTopicsProperties.class), "http://front",
+                agentTokens);
     }
 
     @Test
@@ -56,6 +60,18 @@ class PasswordServiceChangeTest {
 
         verify(credentials, never()).updatePassword(any(), anyString());
         verify(store, never()).deleteSession(any());
+        verify(agentTokens, never()).revokeAllForUser(any(), any());
+    }
+
+    @Test
+    void changing_the_password_revokes_the_agent_tokens_of_the_account() {
+        when(credentials.verifyPasswordOf(USER, CURRENT)).thenReturn(true);
+        when(credentials.backupMailbox(USER)).thenReturn(
+                new CredentialService.BackupMailbox("professor@example.com", "Prof", "backup@example.com", true));
+
+        service.change(USER, CURRENT, "A-brand-new-Passw0rd!");
+
+        verify(agentTokens).revokeAllForUser(USER, AgentTokenRevoker.Reason.PASSWORD_CHANGED);
     }
 
     @Test

@@ -1126,6 +1126,23 @@ public final class ApiException extends RuntimeException {
                 "Invalid password", "The password is wrong.");
     }
 
+    /**
+     * Anti-enumeration: the detail never tells an unknown token from a revoked, expired
+     * or no-longer-eligible one.
+     *
+     * @return a 401 for an agent token that cannot be exchanged
+     */
+    public static ApiException agentTokenInvalid() {
+        return new ApiException(HttpStatus.UNAUTHORIZED, UsersErrorCode.USERS_AGENT_TOKEN_INVALID,
+                "Invalid agent token", "The agent token is not valid.");
+    }
+
+    /** @return a 403 for an account that cannot hold agent tokens */
+    public static ApiException agentAccountIneligible() {
+        return new ApiException(HttpStatus.FORBIDDEN, UsersErrorCode.USERS_AGENT_ACCOUNT_INELIGIBLE,
+                "Agent account ineligible", "This account cannot create agent tokens.");
+    }
+
     /** @return a 409 when a code was confirmed but no setup is pending */
     public static ApiException totpSetupRequired() {
         return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_TOTP_SETUP_REQUIRED,

@@ -50,7 +50,7 @@ class AuthRuleErrorsTest {
     private AssessmentTokenService assessment() {
         JwtProperties jwt = new JwtProperties("users-service", Duration.ofMinutes(10),
                 Duration.ofDays(7), Duration.ofMinutes(5), Duration.ofHours(8), "key", "jwks", "kid",
-                Duration.ofSeconds(30));
+                Duration.ofSeconds(30), Duration.ofMinutes(10));
         when(repository.findByClientIdAndDeletedAtIsNull(CLIENT_ID)).thenReturn(Optional.of(
                 ServiceClient.create(CLIENT_ID, "hash", "test", Set.of("assessment.ingest"), Set.of("assessment"))));
         return new AssessmentTokenService(repository, mock(TokenService.class), new ScopeCatalog(CATALOG), jwt,

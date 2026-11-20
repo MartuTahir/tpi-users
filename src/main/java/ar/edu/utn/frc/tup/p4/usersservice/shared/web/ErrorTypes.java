@@ -208,6 +208,11 @@ public final class ErrorTypes {
     /** The password given to confirm an identity-sensitive action is wrong. */
     public static final URI INVALID_PASSWORD         = URI.create(BASE + "invalid-password");
 
+    /** An agent token (PAT) cannot be exchanged; the cause is never told apart. */
+    public static final URI AGENT_TOKEN_INVALID      = URI.create(BASE + "agent-token-invalid");
+    /** The account cannot hold agent tokens. */
+    public static final URI AGENT_ACCOUNT_INELIGIBLE = URI.create(BASE + "agent-account-ineligible");
+
     /** DEC-T05: publishing a new version before the configured cooldown elapsed. */
     public static final URI TERMS_COOLDOWN_NOT_ELAPSED   = URI.create(BASE + "terms-cooldown-not-elapsed");
     /** DEC-T05 scenario 7c: another version is already SCHEDULED. */
