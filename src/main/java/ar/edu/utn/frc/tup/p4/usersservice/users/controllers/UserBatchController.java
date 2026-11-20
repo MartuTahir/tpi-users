@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ByEmailsRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.RosterByIdResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.RosterByIdsRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserBatchResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserBatchService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -104,6 +106,48 @@ public class UserBatchController {
         }
         LOG.debug("Batch user lookup by emails: count={}", request.emails().size());
         return batchService.byEmails(request.emails(), principal.organizationId());
+    }
+
+    /**
+     * Resolves a batch of user ids to their name and institutional email.
+     *
+     * @param principal trusted gateway service caller with an organization
+     * @param request non-null list of 1 to 500 user ids
+     * @return one row per distinct id in first-occurrence order
+     */
+    @Operation(summary = "Batch roster lookup by user id (service scope `users.roster.read`)",
+               description = """
+                        Machine-to-machine endpoint requiring authority `users.roster.read`.
+                        Persons and services without `users.roster.read` receive `403 access-denied`.
+
+                        `user_ids` must hold **1..500** ids. One row per distinct id in request order.
+                        A row carries `user_id`, `found`, `first_names`, `last_names`, `email`, `role`
+                        and `account_status`. `found: true` means a non-deleted account of the
+                        organization in ANY status: check `account_status`. `found: false` rows carry
+                        only `user_id` and `found`: that covers unknown ids, deleted accounts and ids
+                        of another organization, so no email ever crosses organizations.
+
+                        The service's `organization_id` query parameter (P9) scopes every id and is
+                        required: a call without it is rejected with `403 access-denied`.""")
+    @ApiResponse(responseCode = "200", description = "One row per distinct id in first-occurrence request order.")
+    @ApiResponse(responseCode = "400",
+                 description = "`user_ids` missing, empty, over 500 or holding a null or malformed id. "
+                         + "`type`: `validation`.")
+    @ApiResponse(responseCode = "401",
+                 description = "No validated gateway identity. `type`: `not-authenticated`.")
+    @ApiResponse(responseCode = "403",
+                 description = "Caller is a person, lacks `users.roster.read` or sent no `organization_id`. "
+                         + "`type`: `access-denied`.")
+    @PreAuthorize("hasAuthority('" + USERS_ROSTER_READ + "')")
+    @RequirePermission(value = USERS_ROSTER_READ, serviceScopes = {USERS_ROSTER_READ})
+    @PostMapping("/roster/by-ids")
+    public List<RosterByIdResponse> rosterByIds(@AuthenticationPrincipal GatewayPrincipal principal,
+                                                @Valid @RequestBody RosterByIdsRequest request) {
+        if (principal.organizationId() == null) {
+            throw ApiException.accessDenied();
+        }
+        LOG.debug("Batch roster lookup by ids: count={}", request.userIds().size());
+        return batchService.byIds(request.userIds(), principal.organizationId());
     }
 
     /**

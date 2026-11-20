@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.LastLoginProjection;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.RosterByIdResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserBatchResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
@@ -18,6 +19,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Instant;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -178,6 +180,47 @@ class UserBatchServiceTest {
         assertThat(rows)
                 .extracting(UserBatchResponse::fullName)
                 .containsExactly("Ana María Pérez", "Ana", "Pérez", "");
+    }
+
+    @Test
+    void byIds_with_no_ids_short_circuits_the_repository() {
+        assertThat(service.byIds(List.of(), TUP_ID)).isEmpty();
+        assertThat(service.byIds(null, TUP_ID)).isEmpty();
+
+        verifyNoInteractions(users, whitelist, profileDetails);
+    }
+
+    @Test
+    void byIds_returns_email_for_found_ids_and_bare_rows_for_missing_ones_in_first_occurrence_order() {
+        User ana = userWithStatus("Ana", "Pérez", "ana@utn.edu.ar", Role.PROFESSOR, AccountStatus.ACTIVE);
+        User deactivated = userWithStatus("Luis", "Gómez", "luis@utn.edu.ar", Role.ADMIN, AccountStatus.DEACTIVATED);
+        UUID missing = UUID.randomUUID();
+
+        when(users.findByOrganizationIdAndIdInAndDeletedAtIsNull(
+                eq(TUP_ID), eq(new LinkedHashSet<>(List.of(deactivated.getId(), missing, ana.getId())))))
+                .thenReturn(List.of(ana, deactivated));
+
+        List<RosterByIdResponse> rows = service.byIds(
+                List.of(deactivated.getId(), missing, ana.getId(), deactivated.getId()), TUP_ID);
+
+        assertThat(rows).containsExactly(
+                new RosterByIdResponse(deactivated.getId().toString(), true, "Luis", "Gómez", "luis@utn.edu.ar",
+                        Role.ADMIN, AccountStatus.DEACTIVATED),
+                RosterByIdResponse.notFound(missing.toString()),
+                new RosterByIdResponse(ana.getId().toString(), true, "Ana", "Pérez", "ana@utn.edu.ar",
+                        Role.PROFESSOR, AccountStatus.ACTIVE));
+        verifyNoInteractions(whitelist, profileDetails);
+    }
+
+    @Test
+    void byIds_scopes_the_query_to_the_organization_so_other_organizations_come_back_not_found() {
+        UUID foreignId = UUID.randomUUID();
+        when(users.findByOrganizationIdAndIdInAndDeletedAtIsNull(eq(TUP_ID), any())).thenReturn(List.of());
+
+        List<RosterByIdResponse> rows = service.byIds(List.of(foreignId), TUP_ID);
+
+        assertThat(rows).containsExactly(RosterByIdResponse.notFound(foreignId.toString()));
+        assertThat(rows.get(0).email()).isNull();
     }
 
     private static User userWithStatus(
