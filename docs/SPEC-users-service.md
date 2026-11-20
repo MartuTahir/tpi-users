@@ -1570,6 +1570,13 @@ the fourth for the DEC-T15 Terms and Conditions mass-notification fan-out). All 
   order, with `found`. `found: true` means a non-deleted account in any status, with
   `first_names`, `last_names`, `role` and `account_status`; `found: false` rows carry only
   `user_id` and `found`.
+- **`POST /api/users/roster/by-ids`:** not part of the directory scopes. It is a roster lookup
+  under `users.roster.read`, so that scope now also covers id to institutional email: `user_ids`
+  with 1..500 ids, one row per distinct id in request order, with `found`, `first_names`,
+  `last_names`, `email`, `role` and `account_status`; `found: false` rows carry only `user_id` and
+  `found`, and ids of another organization never return an email. `POST /api/users/by-ids` does not
+  expose the email on purpose, so the services that hold `users.directory.by-ids` do not receive it.
+  Any service granted `users.roster.read` later gets this lookup too.
 - **`GET /api/users/active-ids?page=&size=`:** ids of every `ACTIVE`, non-deleted account, any
   role - the base list a mass-notification fan-out needs (e.g. the DEC-T15 Terms and Conditions
   events: `TERMS_VERSION_SCHEDULED`, `TERMS_VERSION_SCHEDULE_CANCELLED`, `TERMS_VERSION_PUBLISHED`,

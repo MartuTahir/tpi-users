@@ -47,7 +47,7 @@ ordinary resource target ID in another organization uses the same
 | `PUT /api/users/me/notification-preferences/{key}` | Update only the current user's preference; support sessions cannot write. |
 | `GET /api/users/admin/audit` | Filter audit rows and page totals by the caller's persisted organization before returning data. |
 | `POST /api/users/by-emails` | Same contract as the contextual route: requires the service `?organization_id=` and rejects a call without it with `403 access-denied`. |
-| `POST /api/users/roster/by-ids` | Service scope `users.roster.read`. Resolve each ID (up to 500) only in the service organization and return its institutional email; cross-organization IDs return `found: false` with no email. A call without `?organization_id=` is rejected. |
+| `POST /api/users/roster/by-ids` | Service scope `users.roster.read`. Resolve each ID (up to 500) only in the service organization and return its institutional email; cross-organization IDs return `found: false` with no email. Requires the gateway-signed `X-Organization-Id` header (missing: `403 organization-required`); `?organization_id=` is optional and must match the header when sent. |
 | `POST /api/users/by-emails/contextual` | Require service organization context and classify each email only inside that organization. |
 | `GET /api/users/internal/authz/users/{id}/permissions` | For a service caller with `users.authz.read`, resolve the active account globally by ID; the response carries that account's organization. |
 | `GET /api/users/internal/notification-preferences/{userId}` | Read preferences only for a subject in the service's validated organization. |

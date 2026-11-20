@@ -127,8 +127,10 @@ public class UserBatchController {
                         only `user_id` and `found`: that covers unknown ids, deleted accounts and ids
                         of another organization, so no email ever crosses organizations.
 
-                        The service's `organization_id` query parameter (P9) scopes every id and is
-                        required: a call without it is rejected with `403 access-denied`.""")
+                        Every id is scoped to the organization of the gateway-signed `X-Organization-Id`
+                        header, which is required: a call without it is rejected with
+                        `403 organization-required`. The `organization_id` query parameter (P9) is
+                        optional and, when sent, must match that header.""")
     @ApiResponse(responseCode = "200", description = "One row per distinct id in first-occurrence request order.")
     @ApiResponse(responseCode = "400",
                  description = "`user_ids` missing, empty, over 500 or holding a null or malformed id. "
@@ -136,8 +138,8 @@ public class UserBatchController {
     @ApiResponse(responseCode = "401",
                  description = "No validated gateway identity. `type`: `not-authenticated`.")
     @ApiResponse(responseCode = "403",
-                 description = "Caller is a person, lacks `users.roster.read` or sent no `organization_id`. "
-                         + "`type`: `access-denied`.")
+                 description = "Caller is a person or lacks `users.roster.read` (`type`: `access-denied`), "
+                         + "or the signed organization header is missing (`type`: `organization-required`).")
     @PreAuthorize("hasAuthority('" + USERS_ROSTER_READ + "')")
     @RequirePermission(value = USERS_ROSTER_READ, serviceScopes = {USERS_ROSTER_READ})
     @PostMapping("/roster/by-ids")
