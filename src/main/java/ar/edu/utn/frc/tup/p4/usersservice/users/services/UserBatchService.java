@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.LastLoginProjection;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.RosterByIdResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserBatchResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.BatchEmailStatus;
@@ -27,7 +28,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Batch lookup of user roster entries by email (D8, D9, D10, D11).
+ * Batch lookup of user roster entries by email (D8, D9, D10, D11) and by id.
  */
 @Service
 @SuppressWarnings("PMD.CommentSize")
@@ -123,6 +124,36 @@ public class UserBatchService {
                     usersByEmail,
                     lastLogins,
                     invitedEmails));
+        }
+        return result;
+    }
+
+    /**
+     * Resolves each distinct id inside one trusted organization namespace with a single
+     * SQL statement. Ids of other organizations, deleted accounts and unknown ids come
+     * back as {@code found: false}, so no email leaks across organizations.
+     *
+     * @param ids account identifiers to resolve
+     * @param organizationId organization scope from gateway context
+     * @return one row per distinct id in first-occurrence order
+     */
+    @Transactional(readOnly = true)
+    public List<RosterByIdResponse> byIds(List<UUID> ids, UUID organizationId) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        Set<UUID> distinct = new LinkedHashSet<>(ids);
+        Map<UUID, User> found = new HashMap<>(distinct.size());
+        for (User user : users.findByOrganizationIdAndIdInAndDeletedAtIsNull(organizationId, distinct)) {
+            found.put(user.getId(), user);
+        }
+        List<RosterByIdResponse> result = new ArrayList<>(distinct.size());
+        for (UUID id : distinct) {
+            User user = found.get(id);
+            result.add(user == null
+                    ? RosterByIdResponse.notFound(id.toString())
+                    : new RosterByIdResponse(id.toString(), true, user.getFirstNames(), user.getLastNames(),
+                            user.getEmail(), user.getRole(), user.getAccountStatus()));
         }
         return result;
     }
