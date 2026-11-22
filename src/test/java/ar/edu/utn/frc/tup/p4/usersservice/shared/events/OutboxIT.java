@@ -86,13 +86,13 @@ class OutboxIT extends AbstractIntegrationTest {
                         new CohortInvitationsClassifiedPayload.ClassifiedEntryPayload(
                                 aggregateId, "EXISTING", null, Instant.parse("2026-10-13T12:00:00Z"), true))),
                 new CohortInvitationProgressPayload(
-                        aggregateId, aggregateId, "REDEEMED", aggregateId, Instant.parse("2026-10-06T12:05:00Z")));
+                        aggregateId, aggregateId, "REDEEMED", aggregateId, "S-123", Instant.parse("2026-10-06T12:05:00Z")));
         List<String> types = List.of(
                 "STUDENT_REGISTERED", "COHORT_INVITATIONS_CLASSIFIED", "COHORT_INVITATION_PROGRESS");
         List<Set<String>> expectedKeys = List.of(
                 Set.of("user_id", "student_number", "invitation_code", "institutional_email"),
                 Set.of("batch_id", "course_cohort_id", "entries"),
-                Set.of("roster_entry_id", "course_cohort_id", "step", "user_id", "occurred_at"));
+                Set.of("roster_entry_id", "course_cohort_id", "step", "user_id", "student_number", "occurred_at"));
         ObjectMapper json = new ObjectMapper();
         for (int i = 0; i < payloads.size(); i++) {
             String topic = "snake-case-test." + UUID.randomUUID();

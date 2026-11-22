@@ -124,7 +124,15 @@ Example (payload):
   - `step`: `REGISTERED` (OTP verified), `REDEEMED` (code accepted) or
     `LOCKED` (wrong-code budget exhausted).
   - `user_id`: string UUID. Required (non-null) for `REDEEMED`.
+  - `student_number`: string, optional. The legajo of the account behind the
+    entry, loaded in the invitation registration form. It travels on
+    `REGISTERED` and `REDEEMED`; it is `null` when the account has none and on
+    `LOCKED`. Consumers that ignore it keep working.
   - `occurred_at`: string ISO-8601 UTC, required.
+
+  Enrollments that were redeemed before `student_number` existed are completed
+  with `POST /api/users/roster/by-ids` (service scope `users.roster.read`):
+  each found row now carries `legajo` next to `user_id`.
 
 ### ACCOUNT_DEACTIVATED
 

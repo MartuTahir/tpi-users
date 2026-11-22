@@ -153,7 +153,7 @@ public class UserBatchService {
             result.add(user == null
                     ? RosterByIdResponse.notFound(id.toString())
                     : new RosterByIdResponse(id.toString(), true, user.getFirstNames(), user.getLastNames(),
-                            user.getEmail(), user.getRole(), user.getAccountStatus()));
+                            user.getEmail(), user.getRole(), user.getAccountStatus(), user.getLegajo()));
         }
         return result;
     }

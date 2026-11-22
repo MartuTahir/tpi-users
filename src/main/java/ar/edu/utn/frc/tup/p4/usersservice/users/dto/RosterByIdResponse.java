@@ -17,6 +17,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * @param email the account's institutional email, lowercase
  * @param role global platform role
  * @param accountStatus lifecycle status
+ * @param legajo the account's student number, absent when it has none
  */
 // Checkstyle requires one @param per component, exceeding PMD CommentSize.
 @SuppressWarnings("PMD.CommentSize")
@@ -28,13 +29,14 @@ public record RosterByIdResponse(
         @JsonProperty("last_names") String lastNames,
         String email,
         Role role,
-        @JsonProperty("account_status") AccountStatus accountStatus) {
+        @JsonProperty("account_status") AccountStatus accountStatus,
+        String legajo) {
 
     /**
      * @param userId the requested id
      * @return the row for an id that matches no non-deleted account of the organization
      */
     public static RosterByIdResponse notFound(String userId) {
-        return new RosterByIdResponse(userId, false, null, null, null, null, null);
+        return new RosterByIdResponse(userId, false, null, null, null, null, null, null);
     }
 }
