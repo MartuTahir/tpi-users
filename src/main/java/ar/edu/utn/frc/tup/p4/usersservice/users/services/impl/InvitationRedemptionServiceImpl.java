@@ -236,7 +236,7 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
                 EVENT_VERSION, new AccountEventPublisher.EventSource(COHORT_AGGREGATE,
                         state.courseCohortId(), state.organizationId()),
                 new CohortInvitationProgressPayload(state.rosterEntryId(), state.courseCohortId(),
-                        "REDEEMED", u.getId(), now));
+                        "REDEEMED", u.getId(), u.getLegajo(), now));
         events.publish(topics.identityAuditEvents(), u.getId().toString(), SESSION_ISSUED_EVENT_TYPE,
                 EVENT_VERSION, USER_AGGREGATE, u.getId(),
                 new InvitationSessionIssuedPayload(u.getId(), state.rosterEntryId(),
@@ -278,7 +278,7 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
                     EVENT_VERSION, new AccountEventPublisher.EventSource(COHORT_AGGREGATE,
                             state.courseCohortId(), state.organizationId()),
                     new CohortInvitationProgressPayload(state.rosterEntryId(), state.courseCohortId(),
-                            "LOCKED", account.getId(), now));
+                            "LOCKED", account.getId(), null, now));
             events.publish(topics.identityAuditEvents(), state.rosterEntryId().toString(),
                     TOKEN_LOCKED_EVENT_TYPE, EVENT_VERSION,
                     new AccountEventPublisher.EventSource(COHORT_AGGREGATE, state.courseCohortId(),

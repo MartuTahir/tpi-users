@@ -64,7 +64,7 @@ class UserBatchControllerTest {
         List<UUID> input = List.of(registered, missing);
         List<RosterByIdResponse> expected = List.of(
                 new RosterByIdResponse(registered.toString(), true, "Ana", "Perez", sensitiveEmail,
-                        Role.PROFESSOR, AccountStatus.ACTIVE),
+                        Role.PROFESSOR, AccountStatus.ACTIVE, "12345"),
                 RosterByIdResponse.notFound(missing.toString()));
         when(service.byIds(input, TUP_ID)).thenReturn(expected);
 

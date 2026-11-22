@@ -194,6 +194,7 @@ class UserBatchServiceTest {
     void byIds_returns_email_for_found_ids_and_bare_rows_for_missing_ones_in_first_occurrence_order() {
         User ana = userWithStatus("Ana", "Pérez", "ana@utn.edu.ar", Role.PROFESSOR, AccountStatus.ACTIVE);
         User deactivated = userWithStatus("Luis", "Gómez", "luis@utn.edu.ar", Role.ADMIN, AccountStatus.DEACTIVATED);
+        ana.setLegajo("12345");
         UUID missing = UUID.randomUUID();
 
         when(users.findByOrganizationIdAndIdInAndDeletedAtIsNull(
@@ -205,10 +206,10 @@ class UserBatchServiceTest {
 
         assertThat(rows).containsExactly(
                 new RosterByIdResponse(deactivated.getId().toString(), true, "Luis", "Gómez", "luis@utn.edu.ar",
-                        Role.ADMIN, AccountStatus.DEACTIVATED),
+                        Role.ADMIN, AccountStatus.DEACTIVATED, null),
                 RosterByIdResponse.notFound(missing.toString()),
                 new RosterByIdResponse(ana.getId().toString(), true, "Ana", "Pérez", "ana@utn.edu.ar",
-                        Role.PROFESSOR, AccountStatus.ACTIVE));
+                        Role.PROFESSOR, AccountStatus.ACTIVE, "12345"));
         verifyNoInteractions(whitelist, profileDetails);
     }
 

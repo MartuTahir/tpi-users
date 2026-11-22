@@ -127,6 +127,9 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         JsonNode progressPayload = mapper.readTree(progress.get(0).getPayload()).get("payload");
         assertThat(progressPayload.get("step").asText()).isEqualTo("REDEEMED");
         assertThat(progressPayload.get("user_id").asText()).isEqualTo(u.getId().toString());
+        // An account with no legajo still publishes the step, with the field as null.
+        assertThat(progressPayload.has("student_number")).isTrue();
+        assertThat(progressPayload.get("student_number").isNull()).isTrue();
         assertThat(progressPayload.get("roster_entry_id").asText()).isEqualTo(entry.toString());
         assertThat(outboxFor("INVITATION_SESSION_ISSUED", u.getId())).hasSize(1);
         List<OutboxEvent> notices = outboxFor(EmailType.LOGIN_NOTICE.eventType(), u.getId());

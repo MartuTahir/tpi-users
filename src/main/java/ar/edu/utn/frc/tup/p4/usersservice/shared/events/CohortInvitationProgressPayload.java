@@ -13,6 +13,7 @@ import java.util.UUID;
  * @param courseCohortId cohort the entry belongs to
  * @param step REGISTERED (OTP verified), REDEEMED (code accepted) or LOCKED
  * @param userId account behind the entry, null while it does not exist yet
+ * @param studentNumber legajo of that account, null when it has none (and on LOCKED)
  * @param occurredAt when the step happened
  */
 @SuppressWarnings("PMD.CommentSize") // One @param line per component exceeds the cap.
@@ -21,5 +22,6 @@ public record CohortInvitationProgressPayload(
         UUID courseCohortId,
         String step,
         UUID userId,
+        String studentNumber,
         Instant occurredAt) {
 }

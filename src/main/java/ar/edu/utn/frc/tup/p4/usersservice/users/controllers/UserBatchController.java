@@ -122,7 +122,7 @@ public class UserBatchController {
 
                         `user_ids` must hold **1..500** ids. One row per distinct id in request order.
                         A row carries `user_id`, `found`, `first_names`, `last_names`, `email`, `role`
-                        and `account_status`. `found: true` means a non-deleted account of the
+                        and `account_status`, plus the `legajo` when the account has one. `found: true` means a non-deleted account of the
                         organization in ANY status: check `account_status`. `found: false` rows carry
                         only `user_id` and `found`: that covers unknown ids, deleted accounts and ids
                         of another organization, so no email ever crosses organizations.
