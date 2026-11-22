@@ -51,10 +51,9 @@ public record DirectoryQuery(Specification<User> predicate, PageRequest page) {
     /** Builds a tenant-scoped directory from effective permission scope. */
     public static DirectoryQuery from(MultiValueMap<String, String> parameters, UUID organizationId,
                                       boolean managesEveryRole, QueryPaging.Sizes sizes) {
-        Specification<User> predicate = CollectionPredicates.<User>active()
-                .and((root, query, cb) -> organizationId == null
-                        ? cb.isNull(root.get("organizationId"))
-                        : cb.equal(root.get("organizationId"), organizationId));
+        Specification<User> predicate = (root, query, cb) -> organizationId == null
+                ? cb.isNull(root.get("organizationId"))
+                : cb.equal(root.get("organizationId"), organizationId);
         if (!managesEveryRole) {
             predicate = predicate.and((root, query, cb) -> root.get(ROLE).in(Role.GESTOR, Role.PROFESSOR));
         }
@@ -69,7 +68,7 @@ public record DirectoryQuery(Specification<User> predicate, PageRequest page) {
         List<AccountStatus> statuses = input.categories(STATUS, AccountStatus.class);
         List<Role> requestedRoles = input.categories(ROLE, Role.class);
         // Role is ANDed with visibility: it only narrows.
-        Specification<User> filtered = predicate.and(search(phrase))
+        Specification<User> filtered = predicate.and(lifecycle(statuses)).and(search(phrase))
                 .and((root, query, cb) -> legajo == null ? cb.conjunction() : cb.equal(root.get("legajo"), legajo))
                 .and(CollectionPredicates.oneOf("accountStatus", statuses))
                 .and(CollectionPredicates.oneOf(ROLE, requestedRoles))
@@ -77,8 +76,19 @@ public record DirectoryQuery(Specification<User> predicate, PageRequest page) {
         return new DirectoryQuery(filtered, QueryPaging.page(input, sizes, SORTS, CREATED));
     }
 
+    /**
+     * Deactivating soft-deletes an account, so a deleted row shows
+     * only when the caller asks for DEACTIVATED; others stay out.
+     */
+    private static Specification<User> lifecycle(List<AccountStatus> statuses) {
+        Specification<User> live = CollectionPredicates.active();
+        return statuses.contains(AccountStatus.DEACTIVATED)
+                ? live.or(CollectionPredicates.oneOf("accountStatus", List.of(AccountStatus.DEACTIVATED)))
+                : live;
+    }
+
     private static Specification<User> visible(Role role) {
-        Specification<User> predicate = CollectionPredicates.active();
+        Specification<User> predicate = (root, query, cb) -> cb.conjunction();
         return switch (role) {
             case ADMIN -> predicate;
             case GESTOR, PROFESSOR -> predicate.and((root, query, cb) -> root.get(ROLE).in(Role.GESTOR, Role.PROFESSOR));

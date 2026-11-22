@@ -167,6 +167,74 @@ class UserDirectoryQueryIT extends AbstractIntegrationTest {
         mvc.perform(query(admin, "/paged", "legajo=pager-42")).andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty());
     }
 
+    // Deactivating soft-deletes the row, exactly as UserService.deactivate does.
+    private User deactivated(String first, String last, Role role) {
+        User row = user(first, last, role, AccountStatus.ACTIVE);
+        row.deactivate();
+        return users.saveAndFlush(row);
+    }
+
+    @Test
+    void deactivated_accounts_are_listed_only_when_the_status_filter_asks_for_them() throws Exception {
+        String marker = UUID.randomUUID().toString();
+        user(marker, "Live", Role.PROFESSOR, AccountStatus.ACTIVE);
+        user(marker, "Waiting", Role.PROFESSOR, AccountStatus.PENDING_EMAIL);
+        User gone = deactivated(marker, "Gone", Role.PROFESSOR);
+
+        mvc.perform(query(admin, "/paged", "").param("q", marker))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(2));
+        mvc.perform(query(admin, "/paged", "status=ACTIVE,PENDING_EMAIL").param("q", marker))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(2));
+        mvc.perform(query(admin, "/paged", "status=DEACTIVATED").param("q", marker))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1))
+                .andExpect(jsonPath("$.total_pages").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(gone.getId().toString()))
+                .andExpect(jsonPath("$.content[0].account_status").value("DEACTIVATED"));
+        mvc.perform(query(admin, "/paged", "status=ACTIVE&status=DEACTIVATED").param("q", marker))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(2));
+        mvc.perform(query(admin, "/paged", "status=DEACTIVATED,ACTIVE,PENDING_EMAIL").param("q", marker))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(3));
+    }
+
+    @Test
+    void deactivated_accounts_page_sort_and_count_with_the_other_filters() throws Exception {
+        String marker = UUID.randomUUID().toString();
+        deactivated(marker, "Bravo", Role.PROFESSOR);
+        deactivated(marker, "Alfa", Role.PROFESSOR);
+        deactivated(marker, "Charlie", Role.GESTOR);
+        deactivated(marker, "Delta", Role.STUDENT);
+
+        mvc.perform(query(admin, "/paged", "status=DEACTIVATED&size=2&page=1&sort=name&direction=asc").param("q", marker))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(4))
+                .andExpect(jsonPath("$.total_pages").value(2))
+                .andExpect(jsonPath("$.content.length()").value(2))
+                .andExpect(jsonPath("$.content[0].last_names").value("Charlie"))
+                .andExpect(jsonPath("$.content[1].last_names").value("Delta"));
+        mvc.perform(query(admin, "/paged", "status=DEACTIVATED&role=PROFESSOR,GESTOR").param("q", marker))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(3));
+        mvc.perform(query(admin, "/paged", "status=DEACTIVATED&role=STUDENT").param("q", marker))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1));
+    }
+
+    @Test
+    void a_deleted_row_that_is_not_deactivated_stays_excluded_and_role_visibility_still_applies() throws Exception {
+        String marker = UUID.randomUUID().toString();
+        User odd = user(marker, "Odd", Role.PROFESSOR, AccountStatus.PENDING_EMAIL);
+        jdbc.update("UPDATE users SET deleted_at = CURRENT_TIMESTAMP(6) WHERE id = ?", odd.getId().toString());
+        deactivated(marker, "Staff", Role.PROFESSOR);
+        deactivated(marker, "Pupil", Role.STUDENT);
+        deactivated(marker, "Boss", Role.ADMIN);
+
+        mvc.perform(query(admin, "/paged", "status=PENDING_EMAIL").param("q", marker))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(0));
+        mvc.perform(query(admin, "/paged", "status=DEACTIVATED").param("q", marker))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(3));
+        // A manager sees only staff accounts, deactivated or not.
+        mvc.perform(query(manager, "/paged", "status=DEACTIVATED").param("q", marker))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1))
+                .andExpect(jsonPath("$.content[0].role").value("PROFESSOR"));
+    }
+
     @Test
     void literal_email_search_and_stable_ties_page_the_entire_dataset() throws Exception {
         List<String> expected = new ArrayList<>();
