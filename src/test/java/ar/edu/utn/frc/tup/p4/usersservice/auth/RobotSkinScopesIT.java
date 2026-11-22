@@ -23,7 +23,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** The robot-skin scopes of the Practical and Roadmap clients: catalogue audiences, the V247 grant and issuance. */
+/** The robot-skin scopes of the Practical and Roadmap clients: catalogue audiences, the V247/V248 grants and issuance. */
 class RobotSkinScopesIT extends AbstractIntegrationTest {
 
     private static final String PRACTICAL_CLIENT = "practical-challenge-service";
@@ -35,6 +35,8 @@ class RobotSkinScopesIT extends AbstractIntegrationTest {
     private static final List<String> PRACTICAL_GRANTS = List.of(ROADMAP_READ, ROADMAP_WRITE, MARKET_READ);
     private static final List<String> ROADMAP_GRANTS = List.of(MARKET_READ);
     private static final String SECRET = "a-long-robot-skin-secret";
+    private static final String PRACTICAL_MIGRATION = "/db/migration/V247__practical_robot_skins_scopes.sql";
+    private static final String ROADMAP_MIGRATION = "/db/migration/V248__roadmap_market_robot_skins_scope.sql";
 
     @Autowired
     JdbcTemplate jdbc;
@@ -59,13 +61,13 @@ class RobotSkinScopesIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void the_migration_grants_the_practical_client_its_three_scopes_once() throws Exception {
-        assertMigrationGrantsInPlace(PRACTICAL_CLIENT, PRACTICAL_GRANTS);
+    void v247_grants_the_practical_client_its_three_scopes_once() throws Exception {
+        assertMigrationGrantsInPlace(PRACTICAL_MIGRATION, PRACTICAL_CLIENT, PRACTICAL_GRANTS);
     }
 
     @Test
-    void the_migration_grants_the_roadmap_client_the_market_read_once() throws Exception {
-        assertMigrationGrantsInPlace(ROADMAP_CLIENT, ROADMAP_GRANTS);
+    void v248_grants_the_roadmap_client_the_market_read_once() throws Exception {
+        assertMigrationGrantsInPlace(ROADMAP_MIGRATION, ROADMAP_CLIENT, ROADMAP_GRANTS);
     }
 
     @Test
@@ -101,7 +103,8 @@ class RobotSkinScopesIT extends AbstractIntegrationTest {
         return clientId;
     }
 
-    private void assertMigrationGrantsInPlace(String clientId, List<String> granted) throws Exception {
+    private void assertMigrationGrantsInPlace(String migration, String clientId, List<String> granted)
+            throws Exception {
         List<String> existing = jdbc.queryForList(
                 "SELECT id FROM service_clients WHERE client_id = ? AND deleted_at IS NULL",
                 String.class, clientId);
@@ -122,8 +125,8 @@ class RobotSkinScopesIT extends AbstractIntegrationTest {
             }
             String secretHashBefore = secretHashOf(clientRowId);
 
-            runMigration();
-            runMigration();
+            runMigration(migration);
+            runMigration(migration);
 
             for (String scope : granted) {
                 assertThat(countGrant(clientRowId, scope)).as(scope).isEqualTo(1);
@@ -158,9 +161,9 @@ class RobotSkinScopesIT extends AbstractIntegrationTest {
         }
     }
 
-    private void runMigration() throws Exception {
+    private void runMigration(String migration) throws Exception {
         String script;
-        try (InputStream in = getClass().getResourceAsStream("/db/migration/V247__robot_skins_scopes.sql")) {
+        try (InputStream in = getClass().getResourceAsStream(migration)) {
             script = new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
         try (Connection connection = DriverManager.getConnection(
