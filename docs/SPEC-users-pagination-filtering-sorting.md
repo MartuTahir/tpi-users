@@ -114,7 +114,11 @@ always strict. Empty/all-empty categories never disable their parameter allowlis
   The actual schema/entity still require both names NOT NULL; this defensive
   expression does not introduce support for persisting null names.
 - Account statuses: `PENDING_EMAIL`, `PENDING_COURSE`, `ACTIVE`, `DEACTIVATED`.
-  Deleted users remain excluded regardless of status; null legajos cannot match.
+  Deleted users stay excluded, with one exception: deactivating an account soft-deletes it, so
+  those rows are listed only when `status` explicitly includes `DEACTIVATED` (alone or with other
+  statuses). A listing without that status never shows them, and a deleted row in any other status
+  stays excluded. Role visibility, organization scope and every other filter still apply. Null
+  legajos cannot match.
 - Roles: `ADMIN`, `GESTOR`, `PROFESSOR`, `STUDENT`, upper case. `role` takes repeated or
   comma-separated values with the same parsing as `status` (trim, ignore empties,
   deduplicate); an unknown or lower-case role is a validation error (400).
