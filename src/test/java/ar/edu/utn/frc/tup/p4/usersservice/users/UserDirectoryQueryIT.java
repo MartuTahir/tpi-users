@@ -129,6 +129,27 @@ class UserDirectoryQueryIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void deactivated_accounts_only_show_when_the_status_filter_asks_for_them() throws Exception {
+        String marker = UUID.randomUUID().toString();
+        User active = user(marker, "Active", Role.PROFESSOR, AccountStatus.ACTIVE);
+        User deactivated = user(marker, "Deactivated", Role.PROFESSOR, AccountStatus.ACTIVE);
+        deactivated.deactivate();
+        users.saveAndFlush(deactivated);
+        mvc.perform(query(manager, "/paged", "").param("q", marker))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(active.getId().toString()));
+        mvc.perform(query(manager, "/paged", "").param("q", marker).param("status", "ACTIVE"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1));
+        mvc.perform(query(manager, "/paged", "").param("q", marker).param("status", "DEACTIVATED"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1))
+                .andExpect(jsonPath("$.total_pages").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(deactivated.getId().toString()))
+                .andExpect(jsonPath("$.content[0].account_status").value("DEACTIVATED"));
+        mvc.perform(query(manager, "/paged", "").param("q", marker).param("status", "ACTIVE,DEACTIVATED"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(2));
+    }
+
+    @Test
     void impossible_extreme_page_executes_only_actor_and_filtered_count() throws Exception {
         entityManager.clear();
         var parameters = new LinkedMultiValueMap<String, String>();

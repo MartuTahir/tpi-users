@@ -7,7 +7,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 
 /**
- * Row for the ADMIN's user directory. Active accounts only.
+ * Row for the ADMIN's user directory. Deactivated accounts only appear when filtered by that status.
  * @param id the account's id
  * @param publicRef opaque reference of the account, for public URLs instead of the id
  * @param firstNames the account holder's first names

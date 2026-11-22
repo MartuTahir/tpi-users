@@ -51,7 +51,7 @@ public record DirectoryQuery(Specification<User> predicate, PageRequest page) {
     /** Builds a tenant-scoped directory from effective permission scope. */
     public static DirectoryQuery from(MultiValueMap<String, String> parameters, UUID organizationId,
                                       boolean managesEveryRole, QueryPaging.Sizes sizes) {
-        Specification<User> predicate = CollectionPredicates.<User>active()
+        Specification<User> predicate = ((Specification<User>) (root, query, cb) -> cb.conjunction())
                 .and((root, query, cb) -> organizationId == null
                         ? cb.isNull(root.get("organizationId"))
                         : cb.equal(root.get("organizationId"), organizationId));
@@ -69,7 +69,7 @@ public record DirectoryQuery(Specification<User> predicate, PageRequest page) {
         List<AccountStatus> statuses = input.categories(STATUS, AccountStatus.class);
         List<Role> requestedRoles = input.categories(ROLE, Role.class);
         // Role is ANDed with visibility: it only narrows.
-        Specification<User> filtered = predicate.and(search(phrase))
+        Specification<User> filtered = predicate.and(notDeleted(statuses)).and(search(phrase))
                 .and((root, query, cb) -> legajo == null ? cb.conjunction() : cb.equal(root.get("legajo"), legajo))
                 .and(CollectionPredicates.oneOf("accountStatus", statuses))
                 .and(CollectionPredicates.oneOf(ROLE, requestedRoles))
@@ -78,12 +78,21 @@ public record DirectoryQuery(Specification<User> predicate, PageRequest page) {
     }
 
     private static Specification<User> visible(Role role) {
-        Specification<User> predicate = CollectionPredicates.active();
+        Specification<User> predicate = (root, query, cb) -> cb.conjunction();
         return switch (role) {
             case ADMIN -> predicate;
             case GESTOR, PROFESSOR -> predicate.and((root, query, cb) -> root.get(ROLE).in(Role.GESTOR, Role.PROFESSOR));
             default -> throw ApiException.accessDenied();
         };
+    }
+
+    // Deactivated accounts are soft-deleted: they only show when the status filter asks for them.
+    private static Specification<User> notDeleted(List<AccountStatus> statuses) {
+        if (statuses.contains(AccountStatus.DEACTIVATED)) {
+            return (root, query, cb) -> cb.or(cb.isNull(root.get("deletedAt")),
+                    cb.equal(root.get("accountStatus"), AccountStatus.DEACTIVATED));
+        }
+        return CollectionPredicates.active();
     }
 
     private static Specification<User> search(String phrase) {
