@@ -64,12 +64,12 @@ public class TestRosterStub extends CourseRosterClient {
         this.lastOrganizationId = organizationId;
         this.askedInsideTransaction = TransactionSynchronizationManager.isActualTransactionActive();
         if (answer != RosterMembership.MEMBER) {
-            return new CourseRosterCheck(answer, null);
+            return new CourseRosterCheck(answer, null, null);
         }
         if (omitOrganization) {
-            return new CourseRosterCheck(RosterMembership.UNAVAILABLE, null);
+            return new CourseRosterCheck(RosterMembership.UNAVAILABLE, null, null);
         }
-        return new CourseRosterCheck(answer, responseOrganizationId != null ? responseOrganizationId : organizationId);
+        return new CourseRosterCheck(answer, responseOrganizationId != null ? responseOrganizationId : organizationId, null);
     }
 
     @TestConfiguration

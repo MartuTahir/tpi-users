@@ -139,7 +139,7 @@ class InvitationEndToEndIT extends AbstractIntegrationTest {
         String token = linkToken(existingMail);
 
         when(roster.checkScoped(GOOD_CODE, existingEmail, TUP_ID))
-                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID, cohort));
         MockHttpServletResponse response = new MockHttpServletResponse();
         redeemService.redeem(token, GOOD_CODE, TUP_ID, ClientContext.NONE, response);
 

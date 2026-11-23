@@ -14,9 +14,9 @@ public interface InvitationRedemptionService {
  * Outcome of asking Courses whether the code matches the roster.
  */
     enum CourseCheck {
-        /** The e-mail is on the roster behind the code: the link can be redeemed. */
+        /** The e-mail is on the invited cohort's roster and the code is its own. */
         MEMBER,
-        /** The code does not match the e-mail: one attempt is spent. */
+        /** The code does not match the e-mail or is another cohort's: spends an attempt. */
         NOT_MEMBER,
         /** Courses did not answer: no attempt and no token is consumed. */
         UNAVAILABLE,

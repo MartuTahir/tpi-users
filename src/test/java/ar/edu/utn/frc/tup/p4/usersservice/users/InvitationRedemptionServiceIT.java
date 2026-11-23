@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenSpec;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
@@ -50,6 +51,7 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
     @MockitoSpyBean OutboxRepository outbox;
     @Autowired PlatformTransactionManager transactions;
     @MockitoBean CourseRosterClient roster;
+    @Autowired ObjectMapper mapper;
 
     private String uniqueEmail(String prefix) {
         return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
@@ -69,7 +71,7 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
         String token = tokens.issueOrReuse(new InvitationTokenSpec(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
                 "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         when(roster.checkScoped(CODE, email, TUP_ID))
-                .thenReturn(new CourseRosterCheck(RosterMembership.UNAVAILABLE, TUP_ID));
+                .thenReturn(new CourseRosterCheck(RosterMembership.UNAVAILABLE, TUP_ID, null));
 
         assertThat(redemption.verifyCourseCode(token, CODE, TUP_ID)).isEqualTo(CourseCheck.UNAVAILABLE);
         assertThat(tokens.peek(token)).isPresent();
@@ -105,7 +107,7 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
         String token = tokens.issueOrReuse(new InvitationTokenSpec(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
                 "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         when(roster.checkScoped(CODE, email, TUP_ID))
-                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID, cohort));
 
         assertThatThrownBy(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
             redemption.redeem(token, TUP_ID);
@@ -126,7 +128,7 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
             tokens.recordCodeAttempt(cohort, email);
         }
         when(roster.checkScoped(CODE, email, TUP_ID))
-                .thenReturn(new CourseRosterCheck(RosterMembership.NOT_MEMBER, TUP_ID));
+                .thenReturn(new CourseRosterCheck(RosterMembership.NOT_MEMBER, TUP_ID, null));
         doAnswer(invocation -> {
             OutboxEvent event = invocation.getArgument(0);
             if ("COHORT_INVITATION_PROGRESS".equals(event.getEventType())) {
@@ -157,7 +159,7 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
         String secondToken = tokens.issueOrReuse(new InvitationTokenSpec(second, email, UUID.randomUUID(), InvitationKind.EXISTING,
                 "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         when(roster.checkScoped(CODE, email, TUP_ID))
-                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID, first));
         TransactionTemplate tx = new TransactionTemplate(transactions);
 
         UUID firstRedeemed = tx.execute(status -> {
@@ -180,13 +182,105 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
         String token = tokens.issueOrReuse(new InvitationTokenSpec(cohort, email, UUID.randomUUID(), InvitationKind.RESUME,
                 "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         when(roster.checkScoped(CODE, email, TUP_ID))
-                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID, cohort));
 
         assertThatThrownBy(() -> new TransactionTemplate(transactions).executeWithoutResult(status ->
                 redemption.redeem(token, TUP_ID)))
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).getType())
                 .isEqualTo(ErrorTypes.PENDING_ACCOUNT);
+        assertThat(tokens.peek(token)).isPresent();
+    }
+
+    private String tokenFor(UUID cohort, String email) {
+        return tokens.issueOrReuse(new InvitationTokenSpec(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
+    }
+
+    private List<OutboxEvent> progressFor(UUID cohort) {
+        return outbox.findAll().stream()
+                .filter(e -> "COHORT_INVITATION_PROGRESS".equals(e.getEventType()))
+                .filter(e -> cohort.equals(e.getAggregateId()))
+                .toList();
+    }
+
+    @Test
+    void the_code_of_the_invited_cohort_is_a_member() {
+        String email = uniqueEmail("svc-own-cohort");
+        student(email, AccountStatus.ACTIVE);
+        UUID cohort = UUID.randomUUID();
+        String token = tokenFor(cohort, email);
+        when(roster.checkScoped(CODE, email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID, cohort));
+
+        assertThat(redemption.verifyCourseCode(token, CODE, TUP_ID)).isEqualTo(CourseCheck.MEMBER);
+        assertThat(tokens.codeAttempts(cohort, email)).isZero();
+    }
+
+    @Test
+    void a_code_of_another_cohort_spends_an_attempt_and_keeps_the_link() {
+        String email = uniqueEmail("svc-other-cohort");
+        student(email, AccountStatus.ACTIVE);
+        UUID cohort = UUID.randomUUID();
+        String token = tokenFor(cohort, email);
+        when(roster.checkScoped(CODE, email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID, UUID.randomUUID()));
+
+        assertThat(redemption.verifyCourseCode(token, CODE, TUP_ID)).isEqualTo(CourseCheck.NOT_MEMBER);
+
+        assertThat(tokens.codeAttempts(cohort, email)).isEqualTo(1);
+        assertThat(tokens.peek(token)).isPresent();
+        assertThat(repo.findByOrganizationIdAndEmailIn(TUP_ID, List.of(email)).get(0).getAccountStatus())
+                .isEqualTo(AccountStatus.ACTIVE);
+        assertThat(progressFor(cohort)).isEmpty();
+    }
+
+    @Test
+    void five_codes_of_another_cohort_lock_the_link() throws Exception {
+        String email = uniqueEmail("svc-other-cohort-lock");
+        student(email, AccountStatus.ACTIVE);
+        UUID cohort = UUID.randomUUID();
+        String token = tokenFor(cohort, email);
+        when(roster.checkScoped(CODE, email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID, UUID.randomUUID()));
+
+        for (int attempt = 1; attempt <= 4; attempt++) {
+            assertThat(redemption.verifyCourseCode(token, CODE, TUP_ID)).isEqualTo(CourseCheck.NOT_MEMBER);
+        }
+        assertThat(redemption.verifyCourseCode(token, CODE, TUP_ID)).isEqualTo(CourseCheck.LOCKED);
+
+        assertThat(tokens.peek(token)).isEmpty();
+        List<OutboxEvent> progress = progressFor(cohort);
+        assertThat(progress).hasSize(1);
+        assertThat(mapper.readTree(progress.get(0).getPayload()).get("payload").get("step").asText())
+                .isEqualTo("LOCKED");
+    }
+
+    @Test
+    void a_member_reply_without_cohort_is_unavailable() {
+        String email = uniqueEmail("svc-no-cohort");
+        student(email, AccountStatus.ACTIVE);
+        UUID cohort = UUID.randomUUID();
+        String token = tokenFor(cohort, email);
+        when(roster.checkScoped(CODE, email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID, null));
+
+        assertThat(redemption.verifyCourseCode(token, CODE, TUP_ID)).isEqualTo(CourseCheck.UNAVAILABLE);
+        assertThat(tokens.codeAttempts(cohort, email)).isZero();
+        assertThat(tokens.peek(token)).isPresent();
+    }
+
+    @Test
+    void a_member_of_another_organization_is_still_an_invalid_token() {
+        String email = uniqueEmail("svc-other-org");
+        student(email, AccountStatus.ACTIVE);
+        UUID cohort = UUID.randomUUID();
+        String token = tokenFor(cohort, email);
+        when(roster.checkScoped(CODE, email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, UUID.randomUUID(), cohort));
+
+        assertThat(redemption.verifyCourseCode(token, CODE, TUP_ID)).isEqualTo(CourseCheck.INVALID_TOKEN);
+        assertThat(tokens.codeAttempts(cohort, email)).isZero();
         assertThat(tokens.peek(token)).isPresent();
     }
 }

@@ -175,7 +175,13 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
                 && rosterCheck.membershipIn(state.organizationId()) != RosterMembership.MEMBER) {
             return CourseCheck.INVALID_TOKEN;
         }
-        return switch (rosterCheck.membership()) {
+        // The code must be the invited cohort's own: a code of another cohort the
+        // student is listed in is just a wrong code, and spends an attempt like one.
+        RosterMembership membership = rosterCheck.membershipInCohort(state.courseCohortId());
+        if (rosterCheck.membership() == RosterMembership.MEMBER && membership == RosterMembership.NOT_MEMBER) {
+            LOG.info("INVITATION_CODE_OF_ANOTHER_COHORT courseCohortId={}", state.courseCohortId());
+        }
+        return switch (membership) {
             case MEMBER -> CourseCheck.MEMBER;
             case UNAVAILABLE -> CourseCheck.UNAVAILABLE;
             case NOT_MEMBER -> spendAttempt(token, state, account.get());
