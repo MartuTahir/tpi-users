@@ -26,7 +26,8 @@ class GestorTheoreticalBankMigrationTest {
     @Test
     void migrationAddsExactlyTheCodesAddedAfterV222() throws IOException {
         JsonNode previous = readJson("/permission-catalog/factory-packs-compose-matrix-v222.json");
-        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix.json");
+        // Matrix as of V248, before FactoryPack granted the admin course-service scopes (no migration).
+        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix-v248.json");
         Set<String> expectedAdded = new HashSet<>();
         Set<String> expectedRemoved = new HashSet<>();
         current.path("packs").fields().forEachRemaining(pack -> {
