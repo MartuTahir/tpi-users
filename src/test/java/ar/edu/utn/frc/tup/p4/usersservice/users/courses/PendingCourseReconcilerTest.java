@@ -101,7 +101,7 @@ class PendingCourseReconcilerTest {
     }
 
     private static CourseRosterCheck result(RosterMembership membership) {
-        return new CourseRosterCheck(membership, TUP_ID);
+        return new CourseRosterCheck(membership, TUP_ID, null);
     }
 
     /**
@@ -156,7 +156,7 @@ class PendingCourseReconcilerTest {
         redis.put("invitacion:" + OTHER_ORG_ID + ":b@utn.edu.ar", "CODE-B");
         pending(u);
         when(roster.checkScoped("CODE-B", "b@utn.edu.ar", OTHER_ORG_ID))
-                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, OTHER_ORG_ID));
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, OTHER_ORG_ID, null));
 
         reconciler.reconcile();
 

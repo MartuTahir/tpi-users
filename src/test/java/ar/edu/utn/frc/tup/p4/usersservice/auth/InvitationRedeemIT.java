@@ -104,7 +104,7 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         String token = tokens.issueOrReuse(new InvitationTokenSpec(cohort, email, entry, InvitationKind.EXISTING,
                 "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         when(roster.checkScoped(GOOD_CODE, email, TUP_ID))
-                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID, cohort));
 
         HttpResponse<String> response = redeem(token, GOOD_CODE);
 
@@ -147,7 +147,7 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         String token = tokens.issueOrReuse(new InvitationTokenSpec(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
                 "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         when(roster.checkScoped(GOOD_CODE, email, TUP_ID))
-                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID, cohort));
         assertThat(redeem(token, GOOD_CODE).statusCode()).isEqualTo(200);
         long effects = outboxFor("COHORT_INVITATION_PROGRESS", cohort).size()
                 + outboxFor("INVITATION_SESSION_ISSUED", u.getId()).size()
@@ -172,7 +172,7 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         String token = tokens.issueOrReuse(new InvitationTokenSpec(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
                 "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         when(roster.checkScoped(GOOD_CODE, email, TUP_ID))
-                .thenReturn(new CourseRosterCheck(RosterMembership.UNAVAILABLE, TUP_ID));
+                .thenReturn(new CourseRosterCheck(RosterMembership.UNAVAILABLE, TUP_ID, null));
 
         HttpResponse<String> response = redeem(token, GOOD_CODE);
 
@@ -193,7 +193,7 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
             tokens.recordCodeAttempt(cohort, email);
         }
         when(roster.checkScoped(GOOD_CODE, email, TUP_ID))
-                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID, cohort));
 
         HttpResponse<String> response = redeem(token, GOOD_CODE);
 
@@ -212,7 +212,7 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         String token = tokens.issueOrReuse(new InvitationTokenSpec(cohort, email, entry, InvitationKind.EXISTING,
                 "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         when(roster.checkScoped("WRONG", email, TUP_ID))
-                .thenReturn(new CourseRosterCheck(RosterMembership.NOT_MEMBER, TUP_ID));
+                .thenReturn(new CourseRosterCheck(RosterMembership.NOT_MEMBER, TUP_ID, null));
 
         for (int attempt = 1; attempt <= 4; attempt++) {
             HttpResponse<String> response = redeem(token, "WRONG");
@@ -232,5 +232,37 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         assertThat(payload.get("step").asText()).isEqualTo("LOCKED");
         assertThat(payload.get("roster_entry_id").asText()).isEqualTo(entry.toString());
         assertThat(outboxFor("INVITATION_TOKEN_LOCKED", cohort)).hasSize(1);
+    }
+
+    @Test
+    void a_code_of_another_cohort_is_an_invalid_code_and_enrolls_nothing() throws Exception {
+        String email = uniqueEmail("redeem-cross-cohort");
+        User u = activeStudent(email);
+        UUID cohortA = UUID.randomUUID();
+        UUID cohortB = UUID.randomUUID();
+        String token = tokens.issueOrReuse(new InvitationTokenSpec(cohortB, email, UUID.randomUUID(),
+                InvitationKind.EXISTING, "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
+        when(roster.checkScoped("OTHER-COHORT", email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID, cohortA));
+        when(roster.checkScoped(GOOD_CODE, email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID, cohortB));
+
+        HttpResponse<String> wrong = redeem(token, "OTHER-COHORT");
+
+        assertThat(wrong.statusCode()).isEqualTo(400);
+        assertThat(wrong.body()).contains("/errors/invalid-code");
+        assertThat(wrong.headers().allValues("Set-Cookie")).noneMatch(c -> c.startsWith("fu_at="));
+        assertThat(tokens.peek(token)).isPresent();
+        assertThat(tokens.codeAttempts(cohortB, email)).isEqualTo(1);
+        assertThat(outboxFor("COHORT_INVITATION_PROGRESS", cohortB)).isEmpty();
+        assertThat(outboxFor("INVITATION_SESSION_ISSUED", u.getId())).isEmpty();
+
+        HttpResponse<String> right = redeem(token, GOOD_CODE);
+
+        assertThat(right.statusCode()).isEqualTo(200);
+        List<OutboxEvent> progress = outboxFor("COHORT_INVITATION_PROGRESS", cohortB);
+        assertThat(progress).hasSize(1);
+        assertThat(mapper.readTree(progress.get(0).getPayload()).get("payload").get("step").asText())
+                .isEqualTo("REDEEMED");
     }
 }

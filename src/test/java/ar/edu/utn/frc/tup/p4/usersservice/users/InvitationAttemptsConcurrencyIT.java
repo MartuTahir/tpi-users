@@ -135,7 +135,7 @@ class InvitationAttemptsConcurrencyIT extends AbstractIntegrationTest {
         when(roster.checkScoped("CODE", email, null)).thenAnswer(i -> {
             inFlight.countDown();
             assertThat(release.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue();
-            return new CourseRosterCheck(RosterMembership.UNAVAILABLE, null);
+            return new CourseRosterCheck(RosterMembership.UNAVAILABLE, null, null);
         });
         PendingCourseReconciler reconciler = new PendingCourseReconciler(users, codes, roster,
                 mock(NotificationEventPublisher.class), mock(PlatformTransactionManager.class),
