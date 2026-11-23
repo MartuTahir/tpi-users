@@ -45,6 +45,7 @@ public class UserCollectionController {
             + "No nonempty tokens means no selection. Unknown states or roles are invalid (role names are upper case: ADMIN, GESTOR, "
             + "PROFESSOR, STUDENT); total raw category input is limited to 255 characters per parameter. "
             + "Role sorts by its persisted name (ADMIN, GESTOR, PROFESSOR, STUDENT), not by privilege level. "
+            + "Deactivated accounts are soft-deleted: they are listed only when status includes DEACTIVATED, never otherwise. "
             + "Role only narrows what the caller may already see: ADMIN sees every account, GESTOR and PROFESSOR only GESTOR and "
             + "PROFESSOR accounts, so asking them for another role returns an empty page, never a 403 or hidden rows. "
             + "Each row carries avatar_url, a presigned read URL valid for one hour (null without a photo): do not store or cache it. "

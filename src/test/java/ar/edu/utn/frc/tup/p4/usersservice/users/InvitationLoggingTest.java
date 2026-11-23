@@ -194,7 +194,8 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
     @Test
     void register_verify_and_redeem_log_no_token_email_link_or_code() throws Exception {
         String email = uniqueEmail("log-flow");
-        String token = tokens.issueOrReuse(new InvitationTokenSpec(UUID.randomUUID(), email, UUID.randomUUID(),
+        UUID cohort = UUID.randomUUID();
+        String token = tokens.issueOrReuse(new InvitationTokenSpec(cohort, email, UUID.randomUUID(),
                 InvitationKind.NEW, "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
 
         String registerBody = """
@@ -209,7 +210,7 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
                 "{\"token\":\"" + token + "\",\"code\":\"" + code
                         + "\",\"organization_slug\":\"tup\"}").statusCode()).isEqualTo(200);
         when(roster.checkScoped(CODE, email, TUP_ID))
-                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID, cohort));
         assertThat(post(BASE + "/redeem",
                 "{\"token\":\"" + token + "\",\"invitation_code\":\"" + CODE
                         + "\",\"organization_slug\":\"tup\"}")

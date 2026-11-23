@@ -98,6 +98,7 @@ class InvitationContractTest {
 
         assertThat(progress.step()).isEqualTo("REDEEMED");
         assertThat(progress.userId()).isNotNull();
+        assertThat(progress.studentNumber()).isEqualTo("12345");
         assertThat(progress.rosterEntryId()).isEqualTo(
                 UUID.fromString("11111111-2222-3333-4444-555555555555"));
     }

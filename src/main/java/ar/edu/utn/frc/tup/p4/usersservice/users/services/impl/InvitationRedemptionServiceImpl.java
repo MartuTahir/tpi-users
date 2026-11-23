@@ -175,7 +175,13 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
                 && rosterCheck.membershipIn(state.organizationId()) != RosterMembership.MEMBER) {
             return CourseCheck.INVALID_TOKEN;
         }
-        return switch (rosterCheck.membership()) {
+        // The code must be the invited cohort's own: a code of another cohort the
+        // student is listed in is just a wrong code, and spends an attempt like one.
+        RosterMembership membership = rosterCheck.membershipInCohort(state.courseCohortId());
+        if (rosterCheck.membership() == RosterMembership.MEMBER && membership == RosterMembership.NOT_MEMBER) {
+            LOG.info("INVITATION_CODE_OF_ANOTHER_COHORT courseCohortId={}", state.courseCohortId());
+        }
+        return switch (membership) {
             case MEMBER -> CourseCheck.MEMBER;
             case UNAVAILABLE -> CourseCheck.UNAVAILABLE;
             case NOT_MEMBER -> spendAttempt(token, state, account.get());
@@ -236,7 +242,7 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
                 EVENT_VERSION, new AccountEventPublisher.EventSource(COHORT_AGGREGATE,
                         state.courseCohortId(), state.organizationId()),
                 new CohortInvitationProgressPayload(state.rosterEntryId(), state.courseCohortId(),
-                        "REDEEMED", u.getId(), now));
+                        "REDEEMED", u.getId(), u.getLegajo(), now));
         events.publish(topics.identityAuditEvents(), u.getId().toString(), SESSION_ISSUED_EVENT_TYPE,
                 EVENT_VERSION, USER_AGGREGATE, u.getId(),
                 new InvitationSessionIssuedPayload(u.getId(), state.rosterEntryId(),
@@ -278,7 +284,7 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
                     EVENT_VERSION, new AccountEventPublisher.EventSource(COHORT_AGGREGATE,
                             state.courseCohortId(), state.organizationId()),
                     new CohortInvitationProgressPayload(state.rosterEntryId(), state.courseCohortId(),
-                            "LOCKED", account.getId(), now));
+                            "LOCKED", account.getId(), null, now));
             events.publish(topics.identityAuditEvents(), state.rosterEntryId().toString(),
                     TOKEN_LOCKED_EVENT_TYPE, EVENT_VERSION,
                     new AccountEventPublisher.EventSource(COHORT_AGGREGATE, state.courseCohortId(),

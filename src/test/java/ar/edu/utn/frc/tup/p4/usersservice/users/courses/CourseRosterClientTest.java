@@ -31,6 +31,9 @@ class CourseRosterClientTest {
     private static final java.util.UUID TUP_ID =
             java.util.UUID.fromString("00000000-0000-4000-8000-000000000001");
 
+    private static final java.util.UUID COHORT_ID =
+            java.util.UUID.fromString("0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60");
+
     private HttpServer server;
     private CourseRosterClient client;
 
@@ -42,7 +45,7 @@ class CourseRosterClientTest {
     private final AtomicReference<String> traceparent = new AtomicReference<>();
     private final RecordingServiceTokenProvider tokens = new RecordingServiceTokenProvider();
     private final AtomicReference<String> responseBody = new AtomicReference<>(
-            "{\"courseCohortId\":\"0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60\","
+            "{\"course_cohort_id\":\"0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60\","
                     + "\"email\":\"ana@frc.utn.edu.ar\",\"member\":true,"
                     + "\"organization_id\":\"00000000-0000-4000-8000-000000000001\"}");
 
@@ -83,6 +86,35 @@ class CourseRosterClientTest {
     void Courses_response_organization_id_is_captured_as_the_trusted_source() {
         assertThat(client.checkScoped("K7M2P9QX4R", "ana@frc.utn.edu.ar", TUP_ID).organizationId())
                 .isEqualTo(TUP_ID);
+    }
+
+    @Test
+    void Courses_response_course_cohort_id_is_captured() {
+        assertThat(client.checkScoped("K7M2P9QX4R", "ana@frc.utn.edu.ar", TUP_ID).courseCohortId())
+                .isEqualTo(COHORT_ID);
+    }
+
+    @Test
+    void a_200_without_course_cohort_id_stays_a_member_without_cohort() {
+        responseBody.set("{\"member\":true,\"organization_id\":\"" + TUP_ID + "\"}");
+
+        CourseRosterCheck result = client.checkScoped("K7M2P9QX4R", "ana@frc.utn.edu.ar", TUP_ID);
+
+        assertThat(result.membership()).isEqualTo(RosterMembership.MEMBER);
+        assertThat(result.courseCohortId()).isNull();
+        assertThat(result.membershipIn(TUP_ID)).isEqualTo(RosterMembership.MEMBER);
+        assertThat(result.membershipInCohort(COHORT_ID)).isEqualTo(RosterMembership.UNAVAILABLE);
+    }
+
+    @Test
+    void a_200_with_a_malformed_course_cohort_id_has_no_cohort() {
+        responseBody.set("{\"member\":true,\"organization_id\":\"" + TUP_ID
+                + "\",\"course_cohort_id\":\"not-a-uuid\"}");
+
+        CourseRosterCheck result = client.checkScoped("K7M2P9QX4R", "ana@frc.utn.edu.ar", TUP_ID);
+
+        assertThat(result.membership()).isEqualTo(RosterMembership.MEMBER);
+        assertThat(result.courseCohortId()).isNull();
     }
 
     @Test

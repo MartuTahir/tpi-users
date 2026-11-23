@@ -71,7 +71,7 @@ class SigningKeyProviderTest {
     private JwtProperties properties(String privateKeyPath, String kid) {
         return new JwtProperties("users-service", Duration.ofMinutes(10), Duration.ofDays(7),
                 Duration.ofMinutes(5), Duration.ofHours(8), privateKeyPath, jwksDir.toString(), kid,
-                Duration.ofSeconds(30));
+                Duration.ofSeconds(30), Duration.ofMinutes(10));
     }
 
     @Test

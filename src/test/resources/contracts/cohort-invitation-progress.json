@@ -9,6 +9,7 @@
     "course_cohort_id": "0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60",
     "step": "REDEEMED",
     "user_id": "99999999-8888-7777-6666-555555555555",
+    "student_number": "12345",
     "occurred_at": "2026-10-06T12:05:00Z"
   }
 }

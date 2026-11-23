@@ -136,6 +136,9 @@ class InvitationVerifyOtpIT extends AbstractIntegrationTest {
                 .filter(p -> userId.toString().equals(p.path("user_id").asText()))
                 .findFirst().orElseThrow();
         assertThat(progress.path("step").asText()).isEqualTo("REGISTERED");
+        String legajo = repo.findById(userId).orElseThrow().getLegajo();
+        assertThat(legajo).isNotBlank();
+        assertThat(progress.path("student_number").asText()).isEqualTo(legajo);
     }
 
     @Test

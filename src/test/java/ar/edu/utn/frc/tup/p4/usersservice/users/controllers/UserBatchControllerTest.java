@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ByEmailsRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.RosterByIdResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.RosterByIdsRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserBatchResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.BatchEmailStatus;
@@ -42,6 +44,48 @@ class UserBatchControllerTest {
                 .satisfies(e -> assertThat(((ApiException) e).getType()).isEqualTo(ApiException.accessDenied().getType()));
 
         verifyNoInteractions(service);
+    }
+
+    @Test
+    void rosterByIds_without_organization_context_is_rejected_as_access_denied() {
+        assertThatThrownBy(() -> controller.rosterByIds(principal(null),
+                new RosterByIdsRequest(List.of(UUID.randomUUID()))))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getType()).isEqualTo(ApiException.accessDenied().getType()));
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void rosterByIds_delegates_to_service_with_the_gateway_organization_and_logs_only_batch_size() {
+        UUID registered = UUID.randomUUID();
+        UUID missing = UUID.randomUUID();
+        String sensitiveEmail = "private.professor@frc.utn.edu.ar";
+        List<UUID> input = List.of(registered, missing);
+        List<RosterByIdResponse> expected = List.of(
+                new RosterByIdResponse(registered.toString(), true, "Ana", "Perez", sensitiveEmail,
+                        Role.PROFESSOR, AccountStatus.ACTIVE, "12345"),
+                RosterByIdResponse.notFound(missing.toString()));
+        when(service.byIds(input, TUP_ID)).thenReturn(expected);
+
+        Logger logger = (Logger) LoggerFactory.getLogger(UserBatchController.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+
+        try {
+            List<RosterByIdResponse> actual = controller.rosterByIds(principal(TUP_ID), new RosterByIdsRequest(input));
+
+            assertThat(actual).isEqualTo(expected);
+            verify(service).byIds(input, TUP_ID);
+            for (ILoggingEvent event : appender.list) {
+                assertThat(event.getFormattedMessage())
+                        .doesNotContain(sensitiveEmail)
+                        .doesNotContain(registered.toString());
+            }
+        } finally {
+            logger.detachAppender(appender);
+        }
     }
 
     @Test

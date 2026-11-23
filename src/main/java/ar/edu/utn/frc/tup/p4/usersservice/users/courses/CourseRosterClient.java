@@ -77,7 +77,8 @@ public class CourseRosterClient {
      * @param invitationCode the code the student registered with
      * @param email the student's institutional email
      * @param organizationId trusted organization scope; never request data
-     * @return membership; a member always carries the organization Courses reported
+     * @return membership; a member always carries the organization Courses reported and, when
+     *         Courses names it, the cohort that owns the code
      */
     public CourseRosterCheck checkScoped(String invitationCode, String email, UUID organizationId) {
         UriComponentsBuilder uriBuilder = UriComponentsBuilder
@@ -99,18 +100,19 @@ public class CourseRosterClient {
                     .exchange((request, response) -> {
                         int status = response.getStatusCode().value();
                         if (status == HTTP_NOT_FOUND) {
-                            return new CourseRosterCheck(RosterMembership.NOT_MEMBER, null);
+                            return new CourseRosterCheck(RosterMembership.NOT_MEMBER, null, null);
                         }
                         if (status != HTTP_OK) {
                             LOG.warn("COURSE_ROSTER_LOOKUP_FAILED status={}", status);
-                            return new CourseRosterCheck(RosterMembership.UNAVAILABLE, null);
+                            return new CourseRosterCheck(RosterMembership.UNAVAILABLE, null, null);
                         }
+                        byte[] body = response.getBody().readAllBytes();
                         return new CourseRosterCheck(RosterMembership.MEMBER,
-                                memberOrganizationId(response.getBody().readAllBytes()));
+                                memberOrganizationId(body), memberCohortId(body));
                     });
         } catch (RuntimeException exception) {
             LOG.warn("COURSE_ROSTER_LOOKUP_FAILED cause={}", exception.getClass().getSimpleName());
-            return new CourseRosterCheck(RosterMembership.UNAVAILABLE, null);
+            return new CourseRosterCheck(RosterMembership.UNAVAILABLE, null, null);
         }
     }
 
@@ -129,6 +131,25 @@ public class CourseRosterClient {
         } catch (java.io.IOException | IllegalArgumentException malformed) {
             throw new IllegalStateException("Courses returned an invalid organization_id", malformed);
         }
+    }
+
+    /** The cohort that owns the code. Only the invitation redeem needs it, so a reply
+     * without it stays a member here and the redeem fails closed on its own.
+     * @param body Courses response body
+     * @return the cohort Courses reported, or null when it is missing or malformed
+     */
+    private UUID memberCohortId(byte[] body) {
+        try {
+            JsonNode response = mapper.readTree(body);
+            if (response != null && response.hasNonNull("course_cohort_id")) {
+                return UUID.fromString(response.path("course_cohort_id").asText());
+            }
+        } catch (java.io.IOException | IllegalArgumentException malformed) {
+            // fall through: logged below, never the body
+            LOG.debug("COURSE_ROSTER_COHORT_UNREADABLE");
+        }
+        LOG.warn("COURSE_ROSTER_RESPONSE_WITHOUT_COHORT");
+        return null;
     }
 
     private static String requestId() {

@@ -31,7 +31,7 @@ class InternalServiceTokenProviderTest {
     private final JwtProperties jwtProperties = new JwtProperties("users-service",
             Duration.ofMinutes(15), Duration.ofDays(7), Duration.ofMinutes(5), Duration.ofHours(1),
             "unused-private-key", "unused-public-keys", "provider-test-key",
-            Duration.ofMinutes(5));
+            Duration.ofMinutes(5), Duration.ofMinutes(10));
     private final TokenService tokenService = new TokenService(keyProvider(), jwtProperties);
     private final InternalServiceTokenProvider provider =
             new InternalServiceTokenProvider(tokenService, jwtProperties, "users-service", MAX_ENTRIES);

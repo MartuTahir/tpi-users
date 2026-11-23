@@ -226,6 +226,16 @@ public class TokenService {
         return sign(claims, Duration.ZERO, true);
     }
 
+    /**
+     * Signs an agent token with the exact expiration its claims carry.
+     *
+     * @param claims the agent claims to sign
+     * @return the compact RS256 token
+     */
+    public String signAgentToken(TokenClaims claims) {
+        return sign(claims, Duration.ZERO, true);
+    }
+
     private String sign(TokenClaims claims, Duration lifetime, boolean assessment) {
         try {
             var signingKey = keys.signingKey();

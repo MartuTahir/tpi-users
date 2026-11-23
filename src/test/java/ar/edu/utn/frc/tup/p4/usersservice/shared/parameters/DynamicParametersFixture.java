@@ -37,7 +37,7 @@ public final class DynamicParametersFixture {
                                        Duration deviceRetention, Duration whitelist) {
         return new DynamicParameters(
                 new JwtProperties("issuer", Duration.ofMinutes(15), refresh, Duration.ofMinutes(5),
-                        Duration.ofHours(1), "key", "keys", "kid", Duration.ofSeconds(30)),
+                        Duration.ofHours(1), "key", "keys", "kid", Duration.ofSeconds(30), Duration.ofMinutes(10)),
                 new RegistrationProperties(invitation),
                 new StaffInvitationProperties(staff, null, null),
                 new DeviceHistoryProperties(deviceRetention, deviceRetention, DEVICE_IDS),

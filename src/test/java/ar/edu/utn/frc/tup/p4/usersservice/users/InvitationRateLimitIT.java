@@ -98,7 +98,7 @@ class InvitationRateLimitIT extends AbstractIntegrationTest {
         String token = tokens.issueOrReuse(new InvitationTokenSpec(UUID.randomUUID(), email, UUID.randomUUID(),
                 InvitationKind.EXISTING, "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         when(roster.checkScoped("WRONG", email, tup().getId()))
-                .thenReturn(new CourseRosterCheck(RosterMembership.NOT_MEMBER, tup().getId()));
+                .thenReturn(new CourseRosterCheck(RosterMembership.NOT_MEMBER, tup().getId(), null));
         String body = "{\"token\":\"" + token + "\",\"invitation_code\":\"WRONG\","
                 + "\"organization_slug\":\"tup\"}";
 
