@@ -105,8 +105,7 @@ public class CourseRosterClient {
                             LOG.warn("COURSE_ROSTER_LOOKUP_FAILED status={}", status);
                             return new CourseRosterCheck(RosterMembership.UNAVAILABLE, null);
                         }
-                        return new CourseRosterCheck(RosterMembership.MEMBER,
-                                memberOrganizationId(response.getBody().readAllBytes()));
+                        return memberCheck(response.getBody().readAllBytes());
                     });
         } catch (RuntimeException exception) {
             LOG.warn("COURSE_ROSTER_LOOKUP_FAILED cause={}", exception.getClass().getSimpleName());
@@ -114,20 +113,24 @@ public class CourseRosterClient {
         }
     }
 
-    /** A member reply must name the organization that owns the roster: there is no default.
+    /** A member reply must name the owning organization and cohort.
      * @param body Courses response body
-     * @return the organization Courses reported
-     * @throws IllegalStateException when the reply carries no valid organization_id
+     * @return the membership and cohort Courses reported
+     * @throws IllegalStateException when the reply carries no valid organization or cohort identifier
      */
-    private UUID memberOrganizationId(byte[] body) {
+    private CourseRosterCheck memberCheck(byte[] body) {
         try {
             JsonNode response = mapper.readTree(body);
-            if (response == null || !response.hasNonNull("organization_id")) {
-                throw new IllegalStateException("Courses returned no organization_id");
+            if (response == null || !response.hasNonNull("organization_id")
+                    || !response.hasNonNull("course_cohort_id")) {
+                throw new IllegalStateException("Courses returned no organization_id or course_cohort_id");
             }
-            return UUID.fromString(response.path("organization_id").asText());
+            UUID organizationId = UUID.fromString(response.path("organization_id").asText());
+            UUID courseCohortId = UUID.fromString(response.path("course_cohort_id").asText());
+            return new CourseRosterCheck(RosterMembership.MEMBER, organizationId, courseCohortId);
         } catch (java.io.IOException | IllegalArgumentException malformed) {
-            throw new IllegalStateException("Courses returned an invalid organization_id", malformed);
+            throw new IllegalStateException("Courses returned invalid organization_id or course_cohort_id",
+                    malformed);
         }
     }
 

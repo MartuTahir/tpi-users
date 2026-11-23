@@ -175,6 +175,10 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
                 && rosterCheck.membershipIn(state.organizationId()) != RosterMembership.MEMBER) {
             return CourseCheck.INVALID_TOKEN;
         }
+        if (rosterCheck.membership() == RosterMembership.MEMBER
+                && !state.courseCohortId().equals(rosterCheck.courseCohortId())) {
+            return spendAttempt(token, state, account.get());
+        }
         return switch (rosterCheck.membership()) {
             case MEMBER -> CourseCheck.MEMBER;
             case UNAVAILABLE -> CourseCheck.UNAVAILABLE;

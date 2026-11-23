@@ -104,7 +104,7 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         String token = tokens.issueOrReuse(new InvitationTokenSpec(cohort, email, entry, InvitationKind.EXISTING,
                 "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         when(roster.checkScoped(GOOD_CODE, email, TUP_ID))
-                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID, cohort));
 
         HttpResponse<String> response = redeem(token, GOOD_CODE);
 
@@ -144,7 +144,7 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         String token = tokens.issueOrReuse(new InvitationTokenSpec(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
                 "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         when(roster.checkScoped(GOOD_CODE, email, TUP_ID))
-                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID, cohort));
         assertThat(redeem(token, GOOD_CODE).statusCode()).isEqualTo(200);
         long effects = outboxFor("COHORT_INVITATION_PROGRESS", cohort).size()
                 + outboxFor("INVITATION_SESSION_ISSUED", u.getId()).size()
@@ -190,7 +190,7 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
             tokens.recordCodeAttempt(cohort, email);
         }
         when(roster.checkScoped(GOOD_CODE, email, TUP_ID))
-                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID, cohort));
 
         HttpResponse<String> response = redeem(token, GOOD_CODE);
 
@@ -198,6 +198,26 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         // gets in, and the successful redeem clears the counter.
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(tokens.codeAttempts(cohort, email)).isZero();
+    }
+
+    @Test
+    void a_code_for_another_cohort_is_wrong_even_when_the_email_is_on_its_roster() throws Exception {
+        String email = uniqueEmail("redeem-other-cohort");
+        activeStudent(email);
+        UUID invitedCohort = UUID.randomUUID();
+        UUID otherCohort = UUID.randomUUID();
+        String token = tokens.issueOrReuse(new InvitationTokenSpec(invitedCohort, email, UUID.randomUUID(),
+                InvitationKind.EXISTING, "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
+        when(roster.checkScoped(GOOD_CODE, email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID, otherCohort));
+
+        HttpResponse<String> response = redeem(token, GOOD_CODE);
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).contains("/errors/invalid-code");
+        assertThat(tokens.peek(token)).isPresent();
+        assertThat(tokens.codeAttempts(invitedCohort, email)).isEqualTo(1);
+        assertThat(outboxFor("COHORT_INVITATION_PROGRESS", invitedCohort)).isEmpty();
     }
 
     @Test
