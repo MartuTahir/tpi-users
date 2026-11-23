@@ -1,5 +1,5 @@
 {
-  "revision": "416ef9f15cd3328133ce9788402cff14348be62f1b4e8e5aa72ec96ac5e50d34",
+  "revision": "a96452d73dc6b115ce0441d9d1089bde2d43a9a3ab210c65c9a3a89ce34d5f92",
   "permissions": [
     {
       "code": "accounting.account-self.read",
@@ -581,6 +581,7 @@
       "service": "course-service",
       "reason": "Students check in for themselves while instructors manage attendance.",
       "default_packs": [
+        "ADMIN",
         "STUDENT"
       ]
     },
@@ -591,6 +592,7 @@
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
+        "ADMIN",
         "GESTOR",
         "PROFESSOR"
       ]
@@ -602,6 +604,7 @@
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
+        "ADMIN",
         "GESTOR",
         "PROFESSOR"
       ]
@@ -613,6 +616,7 @@
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
+        "ADMIN",
         "GESTOR",
         "PROFESSOR"
       ]
@@ -673,6 +677,7 @@
       "service": "course-service",
       "reason": "Cohort parameter configuration is distinct from cohort lifecycle management.",
       "default_packs": [
+        "ADMIN",
         "GESTOR",
         "PROFESSOR",
         "STUDENT"
@@ -698,6 +703,7 @@
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
+        "ADMIN",
         "GESTOR",
         "PROFESSOR",
         "STUDENT"
@@ -746,6 +752,7 @@
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
+        "ADMIN",
         "GESTOR",
         "PROFESSOR"
       ]
@@ -794,6 +801,7 @@
       "service": "course-service",
       "reason": "A learner may enroll themself with a code, separate from staff enrollment management.",
       "default_packs": [
+        "ADMIN",
         "STUDENT"
       ]
     },
@@ -804,6 +812,7 @@
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
+        "ADMIN",
         "GESTOR",
         "PROFESSOR"
       ]
@@ -828,6 +837,7 @@
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
+        "ADMIN",
         "GESTOR",
         "PROFESSOR"
       ]
@@ -839,6 +849,7 @@
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
+        "ADMIN",
         "GESTOR",
         "PROFESSOR"
       ]
@@ -885,6 +896,7 @@
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
+        "ADMIN",
         "GESTOR",
         "PROFESSOR"
       ]
@@ -897,6 +909,7 @@
       "service": "course-service",
       "reason": "El replay organizacional de membres\u00edas corresponde a GESTOR en develop.",
       "default_packs": [
+        "ADMIN",
         "GESTOR"
       ]
     },
@@ -907,6 +920,7 @@
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
+        "ADMIN",
         "GESTOR"
       ]
     },
@@ -918,6 +932,7 @@
       "service": "course-service",
       "reason": "People may view and record their own progress separately from staff-managed course progress.",
       "default_packs": [
+        "ADMIN",
         "STUDENT"
       ]
     },
@@ -977,6 +992,7 @@
       "service": "course-service",
       "reason": "A learner answers their own surveys, separate from the staff that reads the results.",
       "default_packs": [
+        "ADMIN",
         "STUDENT"
       ]
     },
@@ -3726,6 +3742,80 @@
       "description": "Agregar y quitar personas de la lista blanca",
       "scope": "organization",
       "service": "users-service",
+      "default_packs": [
+        "ADMIN",
+        "GESTOR"
+      ]
+    },
+    {
+      "code": "course.cohort-archive.write",
+      "label": "Cohortes: archivar",
+      "description": "Archivar y desarchivar cohortes de la organizaci\u00f3n.",
+      "scope": "organization",
+      "service": "course-service",
+      "default_packs": [
+        "ADMIN"
+      ]
+    },
+    {
+      "code": "course.cohort-content.write",
+      "label": "Cohortes: editar contenido",
+      "description": "Editar el contenido de cualquier cohorte de la organizaci\u00f3n.",
+      "scope": "organization",
+      "service": "course-service",
+      "default_packs": [
+        "ADMIN"
+      ]
+    },
+    {
+      "code": "course.cohort-lifecycle.write",
+      "label": "Cohortes: ciclo de vida",
+      "description": "Gestionar el ciclo de vida de las cohortes de la organizaci\u00f3n.",
+      "scope": "organization",
+      "service": "course-service",
+      "default_packs": [
+        "ADMIN",
+        "GESTOR"
+      ]
+    },
+    {
+      "code": "course.cohort-management.write",
+      "label": "Cohortes: administrar",
+      "description": "Administrar las cohortes de la organizaci\u00f3n.",
+      "scope": "organization",
+      "service": "course-service",
+      "default_packs": [
+        "ADMIN",
+        "GESTOR"
+      ]
+    },
+    {
+      "code": "course.cohort-scope.read",
+      "label": "Cohortes: ver alcance",
+      "description": "Consultar el alcance de las cohortes de la organizaci\u00f3n.",
+      "scope": "organization",
+      "service": "course-service",
+      "default_packs": [
+        "ADMIN"
+      ]
+    },
+    {
+      "code": "course.interactive-html.write",
+      "label": "HTML interactivo: editar",
+      "description": "Editar contenido HTML interactivo de las cohortes.",
+      "scope": "organization",
+      "service": "course-service",
+      "default_packs": [
+        "ADMIN"
+      ]
+    },
+    {
+      "code": "course.section-availabilities.replay",
+      "label": "Disponibilidad de secciones: reprocesar",
+      "description": "Reprocesar las disponibilidades de secciones de una cohorte.",
+      "scope": "organization",
+      "service": "course-service",
+      "reason": "El replay de disponibilidades de secciones corresponde a ADMIN y GESTOR en develop.",
       "default_packs": [
         "ADMIN",
         "GESTOR"
